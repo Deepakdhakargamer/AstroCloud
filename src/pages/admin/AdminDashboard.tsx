@@ -18,6 +18,7 @@ import {
   Clock,
   CheckCircle2,
   XCircle,
+  AlertCircle,
 } from "lucide-react";
 
 export default function AdminDashboard() {
@@ -27,24 +28,34 @@ export default function AdminDashboard() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [totalUsersCount, setTotalUsersCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
+    let isMounted = true;
     const loadDashboard = () => {
       Promise.all([
-        fetchPlans().catch(() => []),
-        fetchCategories().catch(() => []),
-        fetchTickets().catch(() => []),
-        fetchOrders().catch(() => []),
-        fetchAdminUsers().catch(() => []),
+        fetchPlans(),
+        fetchCategories(),
+        fetchTickets(),
+        fetchOrders(),
+        fetchAdminUsers(),
       ])
         .then(([plans, cats, ticketList, orderList, users]) => {
+          if (!isMounted) return;
           setTotalPlans(plans.length);
           setTotalCategories(cats.length);
           setTickets(ticketList);
           setOrders(orderList);
           setTotalUsersCount(users.length);
+          setLoadError(null);
         })
-        .finally(() => setLoading(false));
+        .catch((err) => {
+          if (!isMounted) return;
+          setLoadError(err?.message || "Failed to load admin dashboard metrics.");
+        })
+        .finally(() => {
+          if (isMounted) setLoading(false);
+        });
     };
 
     loadDashboard();
@@ -58,6 +69,7 @@ export default function AdminDashboard() {
     document.addEventListener("visibilitychange", onFocusOrVisible);
 
     return () => {
+      isMounted = false;
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
@@ -142,6 +154,18 @@ export default function AdminDashboard() {
           </Link>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            {loadError}
+          </span>
+          <button type="button" onClick={() => setLoadError(null)} className="text-xs hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

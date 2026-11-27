@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
 import { Category, Plan, TeamMember } from "../types";
 import { fetchPlans, fetchCategories, fetchTeam } from "../api";
 import { useAuth } from "../context/AuthContext";
 import { motion } from "motion/react";
 import PublicHeader from "../components/PublicHeader";
 import PublicFooter from "../components/PublicFooter";
+import heroObsidianImg from "../assets/images/hero_obsidian_datacenter_1795684173117.jpg";
+import avatarArchitectImg from "../assets/images/avatar_preset_architect_1795684173324.jpg";
+import avatarEngineerImg from "../assets/images/avatar_preset_engineer_1795684173477.jpg";
+import avatarSpecialistImg from "../assets/images/avatar_preset_specialist_1795684174108.jpg";
 import {
   Cpu,
   MemoryStick,
@@ -20,16 +24,15 @@ import {
   ArrowRight,
   Gamepad2,
   Cloud,
-  Lock,
   CheckCircle2,
   MapPin,
 } from "lucide-react";
 
-const HERO_IMAGE = "/src/assets/images/hero_obsidian_datacenter_1795684173117.jpg";
+const HERO_IMAGE = heroObsidianImg;
 const TEAM_FALLBACK_AVATARS = [
-  "/src/assets/images/avatar_preset_architect_1795684173324.jpg",
-  "/src/assets/images/avatar_preset_engineer_1795684173477.jpg",
-  "/src/assets/images/avatar_preset_specialist_1795684174108.jpg",
+  avatarArchitectImg,
+  avatarEngineerImg,
+  avatarSpecialistImg,
 ];
 
 const getCategoryIcon = (name: string) => {
@@ -169,19 +172,24 @@ function RegionFlag({ country }: { country: string }) {
 
 export default function Home() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { isAuthenticated, isAdmin } = useAuth();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
   useEffect(() => {
+    let isMounted = true;
     Promise.all([fetchPlans(), fetchCategories(), fetchTeam()])
       .then(([p, c, t]) => {
-        const activePlans = p.filter((plan) => plan.active !== false);
+        if (!isMounted) return;
         const activeCats = c.filter((cat) => cat.active !== false);
+        const activeCatIds = new Set(activeCats.map((cat) => cat.id));
+        const activePlans = p.filter((plan) => plan.active !== false && activeCatIds.has(plan.categoryId));
         const activeTeam = t.filter((member) => member.active !== false);
         setPlans(activePlans);
         setCategories(activeCats);
@@ -190,8 +198,27 @@ export default function Home() {
           setSelectedCategoryId(activeCats[0].id);
         }
       })
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!isMounted) return;
+        setLoadError(err?.message || "Failed to load compute catalog.");
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, []);
+
+  useEffect(() => {
+    if (!loading && location.hash) {
+      const id = location.hash.replace("#", "");
+      const el = document.getElementById(id);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth" });
+      }
+    }
+  }, [loading, location.hash]);
 
   const selectedCategory = categories.find((c) => c.id === selectedCategoryId);
   const filteredPlans = plans.filter((p) => p.categoryId === selectedCategoryId);
@@ -343,6 +370,10 @@ export default function Home() {
               {[0, 1, 2, 3].map((idx) => (
                 <div key={idx} className="h-44 rounded-xl bg-[#0F1624] border border-slate-800 animate-pulse p-5" />
               ))}
+            </div>
+          ) : loadError ? (
+            <div className="p-10 rounded-xl bg-[#0F1624] border border-rose-500/30 text-center text-rose-300 text-sm">
+              {loadError}
             </div>
           ) : categories.length === 0 ? (
             <div className="p-10 rounded-xl bg-[#0F1624] border border-slate-800 text-center text-slate-400 text-sm">

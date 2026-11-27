@@ -45,18 +45,40 @@ export default function AdminPaymentSettings() {
   const [showUrlEditor, setShowUrlEditor] = useState(false);
   const [urlDraft, setUrlDraft] = useState("");
   const [confirmAction, setConfirmAction] = useState<"reset" | "clear" | null>(null);
+  const [qrImgError, setQrImgError] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const isMountedRef = useRef(true);
+  const msgTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    isMountedRef.current = true;
     loadSettings();
+    return () => {
+      isMountedRef.current = false;
+      if (msgTimerRef.current) window.clearTimeout(msgTimerRef.current);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
   }, []);
+
+  useEffect(() => {
+    setQrImgError(false);
+  }, [settings.qrImageUrl]);
+
+  const flashSuccess = (msg: string, ms = 4000) => {
+    setSuccessMsg(msg);
+    if (msgTimerRef.current) window.clearTimeout(msgTimerRef.current);
+    msgTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) setSuccessMsg(null);
+    }, ms);
+  };
 
   const loadSettings = async () => {
     try {
       setLoading(true);
       const data = await fetchPaymentSettings();
-      if (data) {
+      if (isMountedRef.current && data) {
         setSettings({
           qrImageUrl: data.qrImageUrl || DEFAULT_QR_URL,
           upiId: data.upiId || "",
@@ -66,9 +88,13 @@ export default function AdminPaymentSettings() {
         });
       }
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to load payment settings.");
+      if (isMountedRef.current) {
+        setErrorMsg(err.message || "Failed to load payment settings.");
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -86,8 +112,7 @@ export default function AdminPaymentSettings() {
         instructions: settings.instructions.trim(),
       });
       setSettings(updated);
-      setSuccessMsg("Payment settings updated successfully. Changes are live on checkout.");
-      setTimeout(() => setSuccessMsg(null), 4000);
+      flashSuccess("Payment settings updated successfully. Changes are live on checkout.");
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to update payment settings.");
     } finally {
@@ -113,8 +138,7 @@ export default function AdminPaymentSettings() {
         };
         const updated = await updatePaymentSettings(defaultPayload);
         setSettings(updated);
-        setSuccessMsg("Payment settings reset to default.");
-        setTimeout(() => setSuccessMsg(null), 3000);
+        flashSuccess("Payment settings reset to default.", 3000);
       } catch (err: any) {
         setErrorMsg(err.message || "Failed to reset settings.");
       } finally {
@@ -128,8 +152,9 @@ export default function AdminPaymentSettings() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      setErrorMsg("Please select a valid image file (PNG, JPG, WEBP).");
+    const allowedTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
+    if (!allowedTypes.includes(file.type.toLowerCase())) {
+      setErrorMsg("Please select a valid raster image file (PNG, JPG, WEBP).");
       return;
     }
 
@@ -142,7 +167,8 @@ export default function AdminPaymentSettings() {
     reader.onload = () => {
       const result = reader.result as string;
       setSettings((prev) => ({ ...prev, qrImageUrl: result }));
-      setSuccessMsg("New QR image loaded. Click Save Changes to publish.");
+      setErrorMsg(null);
+      flashSuccess("New QR image loaded. Click Save Changes to publish.");
     };
     reader.onerror = () => {
       setErrorMsg("Error reading uploaded image.");
@@ -152,16 +178,45 @@ export default function AdminPaymentSettings() {
 
   const applyCustomUrl = (e: React.FormEvent) => {
     e.preventDefault();
-    setSettings((prev) => ({ ...prev, qrImageUrl: urlDraft.trim() }));
+    const trimmed = urlDraft.trim();
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        setErrorMsg("QR Image URL must start with http:// or https://");
+        return;
+      }
+    } catch {
+      setErrorMsg("Please enter a valid http:// or https:// QR image URL.");
+      return;
+    }
+    setErrorMsg(null);
+    setSettings((prev) => ({ ...prev, qrImageUrl: trimmed }));
     setShowUrlEditor(false);
-    setSuccessMsg("QR image URL updated. Click Save Changes to publish.");
+    flashSuccess("QR image URL updated. Click Save Changes to publish.");
   };
 
-  const copyUpiToClipboard = () => {
+  const copyUpiToClipboard = async () => {
     if (!settings.upiId) return;
-    navigator.clipboard.writeText(settings.upiId);
+    try {
+      await navigator.clipboard.writeText(settings.upiId);
+    } catch {
+      const el = document.createElement("textarea");
+      el.value = settings.upiId;
+      el.style.position = "fixed";
+      el.style.opacity = "0";
+      document.body.appendChild(el);
+      el.select();
+      try {
+        document.execCommand("copy");
+      } finally {
+        document.body.removeChild(el);
+      }
+    }
     setCopiedUpi(true);
-    setTimeout(() => setCopiedUpi(false), 2000);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) setCopiedUpi(false);
+    }, 2000);
   };
 
   if (loading) {
@@ -281,27 +336,28 @@ export default function AdminPaymentSettings() {
 
             <div className="flex flex-col items-center justify-center p-6 bg-[#0B101B] rounded-xl border border-slate-800 text-center">
               <div
-                onClick={() => settings.qrImageUrl && setPreviewZoom(true)}
+                onClick={() => settings.qrImageUrl && !qrImgError && setPreviewZoom(true)}
                 className={`p-3 bg-white rounded-xl transition-transform ${
-                  settings.qrImageUrl ? "cursor-pointer hover:scale-[1.02]" : ""
+                  settings.qrImageUrl && !qrImgError ? "cursor-pointer hover:scale-[1.02]" : ""
                 }`}
               >
-                {settings.qrImageUrl ? (
+                {settings.qrImageUrl && !qrImgError ? (
                   <img
                     src={settings.qrImageUrl}
                     alt="Payment QR Code Preview"
+                    onError={() => setQrImgError(true)}
                     className="w-52 h-52 object-contain rounded-lg"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
                   <div className="w-52 h-52 flex flex-col items-center justify-center bg-slate-100 text-slate-500 text-xs rounded-lg">
                     <QrCode className="w-12 h-12 mb-2 text-slate-400" />
-                    <span>No QR Code Set</span>
+                    <span>{qrImgError ? "Failed to load QR" : "No QR Code Set"}</span>
                   </div>
                 )}
               </div>
 
-              {settings.qrImageUrl && (
+              {settings.qrImageUrl && !qrImgError && (
                 <p className="text-[11px] text-slate-400 mt-3 flex items-center gap-1">
                   <Eye className="w-3.5 h-3.5" /> Click QR image to enlarge
                 </p>

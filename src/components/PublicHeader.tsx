@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Menu, X, LogOut, Shield, User as UserIcon, LayoutDashboard } from "lucide-react";
@@ -9,6 +9,11 @@ export default function PublicHeader() {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [user?.avatarUrl]);
 
   const handleSectionLink = (hash: string) => {
     setMobileOpen(false);
@@ -98,11 +103,12 @@ export default function PublicHeader() {
                 to={isAdmin ? "/admin/dashboard" : "/user/profile"}
                 className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0F1624] border border-slate-800 hover:border-slate-700 text-slate-200 text-xs font-medium transition-colors whitespace-nowrap shrink-0"
               >
-                {user.avatarUrl ? (
+                {user.avatarUrl && !avatarError ? (
                   <img
                     src={user.avatarUrl}
                     alt={user.username}
                     referrerPolicy="no-referrer"
+                    onError={() => setAvatarError(true)}
                     className="w-4 h-4 rounded-full object-cover"
                   />
                 ) : (

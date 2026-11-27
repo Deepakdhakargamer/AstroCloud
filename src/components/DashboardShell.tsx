@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, Outlet } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -44,6 +44,11 @@ export default function DashboardShell({
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [user?.avatarUrl]);
 
   const handleLogout = async () => {
     setDrawerOpen(false);
@@ -52,9 +57,11 @@ export default function DashboardShell({
   };
 
   const isRouteActive = (item: DashboardNavItem) => {
-    if (location.pathname.startsWith(item.href)) return true;
+    const matchesPath = (target: string) =>
+      location.pathname === target || location.pathname.startsWith(target + "/");
+    if (matchesPath(item.href)) return true;
     if (item.matchPaths) {
-      return item.matchPaths.some((p) => location.pathname.startsWith(p));
+      return item.matchPaths.some((p) => matchesPath(p));
     }
     return false;
   };
@@ -154,11 +161,12 @@ export default function DashboardShell({
               onClick={() => isMobile && setDrawerOpen(false)}
               className="flex items-center gap-2.5 min-w-0 flex-1 group"
             >
-              {user.avatarUrl ? (
+              {user.avatarUrl && !avatarError ? (
                 <img
                   src={user.avatarUrl}
                   alt={user.username}
                   referrerPolicy="no-referrer"
+                  onError={() => setAvatarError(true)}
                   className="w-8 h-8 rounded-full object-cover border border-slate-700 shrink-0"
                 />
               ) : (

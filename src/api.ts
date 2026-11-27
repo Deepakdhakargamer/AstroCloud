@@ -1,4 +1,22 @@
-import { Category, Plan, TeamMember, Order, UserProfile, AuthResponse, AuthUser, SupportTicket, TicketPriority, TicketStatus, Coupon, CouponValidationResult, PaymentSettings, ManagedUser, CreateUserData, UserAccountStatus, UserRole } from "./types";
+import {
+  Category,
+  Plan,
+  TeamMember,
+  Order,
+  UserProfile,
+  AuthResponse,
+  AuthUser,
+  SupportTicket,
+  TicketPriority,
+  TicketStatus,
+  Coupon,
+  CouponValidationResult,
+  PaymentSettings,
+  ManagedUser,
+  CreateUserData,
+  UserAccountStatus,
+  UserRole,
+} from "./types";
 
 export function getAuthToken(): string | null {
   try {
@@ -29,6 +47,76 @@ function getAuthHeaders(extraHeaders: Record<string, string> = {}): Record<strin
   return headers;
 }
 
+function extractApiErrorMessage(parsed: unknown, fallbackError: string, status: number): string {
+  if (parsed && typeof parsed === "object") {
+    const record = parsed as Record<string, unknown>;
+    if (typeof record.error === "string" && record.error.trim()) {
+      return record.error.trim();
+    }
+    if (typeof record.message === "string" && record.message.trim()) {
+      return record.message.trim();
+    }
+  }
+  return `${fallbackError} (HTTP ${status})`;
+}
+
+async function parseResponseJson<T>(res: Response, fallbackError: string): Promise<T> {
+  let rawText = "";
+  try {
+    rawText = await res.text();
+  } catch {
+    throw new Error(`${fallbackError} (HTTP ${res.status})`);
+  }
+
+  const trimmed = rawText.trim();
+  let parsed: unknown = null;
+  if (trimmed) {
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!res.ok) {
+    throw new Error(extractApiErrorMessage(parsed, fallbackError, res.status));
+  }
+
+  if (res.status === 204 || res.status === 205) {
+    return undefined as T;
+  }
+
+  if (!trimmed) {
+    throw new Error(`${fallbackError}: server returned an empty response.`);
+  }
+
+  if (parsed === null) {
+    throw new Error(`${fallbackError}: server returned an invalid response.`);
+  }
+
+  return parsed as T;
+}
+
+async function ensureOkVoid(res: Response, fallbackError: string): Promise<void> {
+  if (res.ok) return;
+  let rawText = "";
+  try {
+    rawText = await res.text();
+  } catch {
+    throw new Error(`${fallbackError} (HTTP ${res.status})`);
+  }
+  let parsed: unknown = null;
+  const trimmed = rawText.trim();
+  if (trimmed) {
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      parsed = null;
+    }
+  }
+  throw new Error(extractApiErrorMessage(parsed, fallbackError, res.status));
+}
+
 export async function loginUser(credentials: {
   email?: string;
   username?: string;
@@ -39,6 +127,7 @@ export async function loginUser(credentials: {
   const res = await fetch("/api/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    cache: "no-store",
     body: JSON.stringify({
       identifier: cleanId,
       email: (credentials.email || cleanId).trim(),
@@ -46,9 +135,9 @@ export async function loginUser(credentials: {
       password: credentials.password,
     }),
   });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || "Invalid email/username or password.");
+  const data = await parseResponseJson<AuthResponse>(res, "Invalid email/username or password.");
+  if (!data?.token || !data?.user) {
+    throw new Error("Sign in succeeded with an incomplete server response.");
   }
   setAuthToken(data.token);
   return data;
@@ -64,11 +153,12 @@ export async function registerUser(data: {
   const res = await fetch("/api/auth/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    cache: "no-store",
     body: JSON.stringify(data),
   });
-  const body = await res.json();
-  if (!res.ok) {
-    throw new Error(body.error || "Registration failed");
+  const body = await parseResponseJson<AuthResponse>(res, "Registration failed.");
+  if (!body?.token || !body?.user) {
+    throw new Error("Registration succeeded with an incomplete server response.");
   }
   setAuthToken(body.token);
   return body;
@@ -77,15 +167,25 @@ export async function registerUser(data: {
 export async function fetchCurrentUser(): Promise<AuthUser> {
   const token = getAuthToken();
   if (!token) throw new Error("No token stored");
-  const res = await fetch("/api/auth/me", {
-    headers: getAuthHeaders(),
+  const res = await fetch(`/api/auth/me?_t=${Date.now()}`, {
+    headers: getAuthHeaders({
+      "Cache-Control": "no-cache, no-store, must-revalidate",
+      "Pragma": "no-cache",
+    }),
+    cache: "no-store",
   });
-  const data = await res.json();
-  if (!res.ok) {
-    setAuthToken(null);
-    throw new Error(data.error || "Failed to authenticate session");
+  try {
+    const data = await parseResponseJson<{ user: AuthUser }>(res, "Failed to authenticate session");
+    if (!data?.user) {
+      throw new Error("Invalid session payload");
+    }
+    return data.user;
+  } catch (err) {
+    if (!res.ok) {
+      setAuthToken(null);
+    }
+    throw err;
   }
-  return data.user;
 }
 
 export async function logoutUser(): Promise<void> {
@@ -93,6 +193,7 @@ export async function logoutUser(): Promise<void> {
     await fetch("/api/auth/logout", {
       method: "POST",
       headers: getAuthHeaders(),
+      cache: "no-store",
     });
   } catch (err) {
     console.error("Logout request error:", err);
@@ -102,9 +203,8 @@ export async function logoutUser(): Promise<void> {
 }
 
 export async function fetchCategories(): Promise<Category[]> {
-  const res = await fetch("/api/categories");
-  if (!res.ok) throw new Error("Failed to fetch categories");
-  return res.json();
+  const res = await fetch("/api/categories", { cache: "no-store" });
+  return parseResponseJson<Category[]>(res, "Failed to fetch categories");
 }
 
 export async function createCategory(data: Partial<Category>): Promise<Category> {
@@ -113,11 +213,7 @@ export async function createCategory(data: Partial<Category>): Promise<Category>
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to create category");
-  }
-  return res.json();
+  return parseResponseJson<Category>(res, "Failed to create category");
 }
 
 export async function updateCategory(id: string, data: Partial<Category>): Promise<Category> {
@@ -126,11 +222,7 @@ export async function updateCategory(id: string, data: Partial<Category>): Promi
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update category");
-  }
-  return res.json();
+  return parseResponseJson<Category>(res, "Failed to update category");
 }
 
 export async function deleteCategory(id: string): Promise<void> {
@@ -138,16 +230,12 @@ export async function deleteCategory(id: string): Promise<void> {
     method: "DELETE",
     headers: getAuthHeaders(),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to delete category");
-  }
+  await ensureOkVoid(res, "Failed to delete category");
 }
 
 export async function fetchPlans(): Promise<Plan[]> {
-  const res = await fetch("/api/plans");
-  if (!res.ok) throw new Error("Failed to fetch plans");
-  return res.json();
+  const res = await fetch("/api/plans", { cache: "no-store" });
+  return parseResponseJson<Plan[]>(res, "Failed to fetch plans");
 }
 
 export async function createPlan(data: Partial<Plan>): Promise<Plan> {
@@ -156,11 +244,7 @@ export async function createPlan(data: Partial<Plan>): Promise<Plan> {
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to create plan");
-  }
-  return res.json();
+  return parseResponseJson<Plan>(res, "Failed to create plan");
 }
 
 export async function updatePlan(id: string, data: Partial<Plan>): Promise<Plan> {
@@ -169,11 +253,7 @@ export async function updatePlan(id: string, data: Partial<Plan>): Promise<Plan>
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update plan");
-  }
-  return res.json();
+  return parseResponseJson<Plan>(res, "Failed to update plan");
 }
 
 export async function deletePlan(id: string): Promise<void> {
@@ -181,16 +261,12 @@ export async function deletePlan(id: string): Promise<void> {
     method: "DELETE",
     headers: getAuthHeaders(),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to delete plan");
-  }
+  await ensureOkVoid(res, "Failed to delete plan");
 }
 
 export async function fetchTeam(): Promise<TeamMember[]> {
-  const res = await fetch("/api/team");
-  if (!res.ok) throw new Error("Failed to fetch team");
-  return res.json();
+  const res = await fetch("/api/team", { cache: "no-store" });
+  return parseResponseJson<TeamMember[]>(res, "Failed to fetch team");
 }
 
 export async function createTeamMember(data: Partial<TeamMember>): Promise<TeamMember> {
@@ -199,11 +275,7 @@ export async function createTeamMember(data: Partial<TeamMember>): Promise<TeamM
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to create team member");
-  }
-  return res.json();
+  return parseResponseJson<TeamMember>(res, "Failed to create team member");
 }
 
 export async function updateTeamMember(id: string, data: Partial<TeamMember>): Promise<TeamMember> {
@@ -212,11 +284,7 @@ export async function updateTeamMember(id: string, data: Partial<TeamMember>): P
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update team member");
-  }
-  return res.json();
+  return parseResponseJson<TeamMember>(res, "Failed to update team member");
 }
 
 export async function deleteTeamMember(id: string): Promise<void> {
@@ -224,10 +292,7 @@ export async function deleteTeamMember(id: string): Promise<void> {
     method: "DELETE",
     headers: getAuthHeaders(),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to delete team member");
-  }
+  await ensureOkVoid(res, "Failed to delete team member");
 }
 
 export async function fetchOrders(): Promise<Order[]> {
@@ -238,11 +303,7 @@ export async function fetchOrders(): Promise<Order[]> {
     }),
     cache: "no-store",
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to fetch orders");
-  }
-  return res.json();
+  return parseResponseJson<Order[]>(res, "Failed to fetch orders");
 }
 
 export async function createOrder(data: {
@@ -259,11 +320,7 @@ export async function createOrder(data: {
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to create order");
-  }
-  return res.json();
+  return parseResponseJson<Order>(res, "Failed to create order");
 }
 
 export async function updateOrder(id: string, data: Partial<Order>): Promise<Order> {
@@ -272,15 +329,11 @@ export async function updateOrder(id: string, data: Partial<Order>): Promise<Ord
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update order");
-  }
-  return res.json();
+  return parseResponseJson<Order>(res, "Failed to update order");
 }
 
 export async function updateOrderStatus(
-  id: string, 
+  id: string,
   status: "approved" | "rejected" | "pending" | string,
   adminNote?: string
 ): Promise<Order> {
@@ -289,11 +342,7 @@ export async function updateOrderStatus(
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ status, adminNote }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update order status");
-  }
-  return res.json();
+  return parseResponseJson<Order>(res, "Failed to update order status");
 }
 
 export async function deleteOrder(id: string): Promise<void> {
@@ -301,18 +350,18 @@ export async function deleteOrder(id: string): Promise<void> {
     method: "DELETE",
     headers: getAuthHeaders(),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to delete order");
-  }
+  await ensureOkVoid(res, "Failed to delete order");
 }
 
 export async function fetchUserProfile(): Promise<UserProfile> {
-  const res = await fetch("/api/user/profile", {
-    headers: getAuthHeaders(),
+  const res = await fetch(`/api/user/profile?_t=${Date.now()}`, {
+    headers: getAuthHeaders({
+      "Cache-Control": "no-cache, no-store, must-revalidate",
+      "Pragma": "no-cache",
+    }),
+    cache: "no-store",
   });
-  if (!res.ok) throw new Error("Failed to fetch user profile");
-  return res.json();
+  return parseResponseJson<UserProfile>(res, "Failed to fetch user profile");
 }
 
 export async function updateUserProfile(data: Partial<UserProfile & { password?: string }>): Promise<UserProfile> {
@@ -321,11 +370,7 @@ export async function updateUserProfile(data: Partial<UserProfile & { password?:
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update profile");
-  }
-  return res.json();
+  return parseResponseJson<UserProfile>(res, "Failed to update profile");
 }
 
 export async function changeUserPassword(data: { currentPassword?: string; newPassword: string }): Promise<{ success: boolean; message: string }> {
@@ -334,11 +379,7 @@ export async function changeUserPassword(data: { currentPassword?: string; newPa
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to change password");
-  }
-  return res.json();
+  return parseResponseJson<{ success: boolean; message: string }>(res, "Failed to change password");
 }
 
 function normalizeTicketRecord(t: any): SupportTicket {
@@ -368,11 +409,7 @@ export async function fetchTickets(): Promise<SupportTicket[]> {
     }),
     cache: "no-store",
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to fetch support tickets");
-  }
-  const data = await res.json();
+  const data = await parseResponseJson<SupportTicket[]>(res, "Failed to fetch support tickets");
   return Array.isArray(data) ? data.map(normalizeTicketRecord) : [];
 }
 
@@ -384,11 +421,7 @@ export async function fetchTicketById(id: string): Promise<SupportTicket> {
     }),
     cache: "no-store",
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to fetch ticket");
-  }
-  const data = await res.json();
+  const data = await parseResponseJson<SupportTicket>(res, "Failed to fetch ticket");
   return normalizeTicketRecord(data);
 }
 
@@ -403,11 +436,8 @@ export async function createTicket(data: {
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to submit support ticket");
-  }
-  return res.json();
+  const ticket = await parseResponseJson<SupportTicket>(res, "Failed to submit support ticket");
+  return normalizeTicketRecord(ticket);
 }
 
 export async function replyToTicket(ticketId: string, message: string): Promise<SupportTicket> {
@@ -416,11 +446,8 @@ export async function replyToTicket(ticketId: string, message: string): Promise<
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ message }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to send reply");
-  }
-  return res.json();
+  const ticket = await parseResponseJson<SupportTicket>(res, "Failed to send reply");
+  return normalizeTicketRecord(ticket);
 }
 
 export async function updateTicketStatus(
@@ -432,20 +459,14 @@ export async function updateTicketStatus(
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update ticket status");
-  }
-  return res.json();
+  const ticket = await parseResponseJson<SupportTicket>(res, "Failed to update ticket status");
+  return normalizeTicketRecord(ticket);
 }
 
 // Payment Settings API
 export async function fetchPaymentSettings(): Promise<PaymentSettings> {
-  const res = await fetch("/api/payment-settings");
-  if (!res.ok) {
-    throw new Error("Failed to fetch payment settings");
-  }
-  return res.json();
+  const res = await fetch("/api/payment-settings", { cache: "no-store" });
+  return parseResponseJson<PaymentSettings>(res, "Failed to fetch payment settings");
 }
 
 export async function updatePaymentSettings(data: Partial<PaymentSettings>): Promise<PaymentSettings> {
@@ -454,11 +475,7 @@ export async function updatePaymentSettings(data: Partial<PaymentSettings>): Pro
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update payment settings");
-  }
-  return res.json();
+  return parseResponseJson<PaymentSettings>(res, "Failed to update payment settings");
 }
 
 // Coupon Code API
@@ -468,22 +485,18 @@ export async function validateCoupon(code: string, planId: string): Promise<Coup
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ code, planId }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Invalid coupon code");
-  }
-  return res.json();
+  return parseResponseJson<CouponValidationResult>(res, "Invalid coupon code");
 }
 
 export async function fetchAdminCoupons(): Promise<Coupon[]> {
-  const res = await fetch("/api/admin/coupons", {
-    headers: getAuthHeaders(),
+  const res = await fetch(`/api/admin/coupons?_t=${Date.now()}`, {
+    headers: getAuthHeaders({
+      "Cache-Control": "no-cache, no-store, must-revalidate",
+      "Pragma": "no-cache",
+    }),
+    cache: "no-store",
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to fetch coupons");
-  }
-  return res.json();
+  return parseResponseJson<Coupon[]>(res, "Failed to fetch coupons");
 }
 
 export async function createAdminCoupon(data: Partial<Coupon>): Promise<Coupon> {
@@ -492,11 +505,7 @@ export async function createAdminCoupon(data: Partial<Coupon>): Promise<Coupon> 
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to create coupon");
-  }
-  return res.json();
+  return parseResponseJson<Coupon>(res, "Failed to create coupon");
 }
 
 export async function updateAdminCoupon(id: string, data: Partial<Coupon>): Promise<Coupon> {
@@ -505,11 +514,7 @@ export async function updateAdminCoupon(id: string, data: Partial<Coupon>): Prom
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update coupon");
-  }
-  return res.json();
+  return parseResponseJson<Coupon>(res, "Failed to update coupon");
 }
 
 export async function deleteAdminCoupon(id: string): Promise<void> {
@@ -517,10 +522,7 @@ export async function deleteAdminCoupon(id: string): Promise<void> {
     method: "DELETE",
     headers: getAuthHeaders(),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to delete coupon");
-  }
+  await ensureOkVoid(res, "Failed to delete coupon");
 }
 
 // --- Admin Users Management ---
@@ -528,15 +530,11 @@ export async function fetchAdminUsers(): Promise<ManagedUser[]> {
   const res = await fetch(`/api/admin/users?_t=${Date.now()}`, {
     headers: getAuthHeaders({
       "Cache-Control": "no-cache, no-store, must-revalidate",
-      "Pragma": "no-cache"
+      "Pragma": "no-cache",
     }),
     cache: "no-store",
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to fetch users");
-  }
-  return res.json();
+  return parseResponseJson<ManagedUser[]>(res, "Failed to fetch users");
 }
 
 export async function createAdminUser(data: CreateUserData): Promise<ManagedUser> {
@@ -545,11 +543,7 @@ export async function createAdminUser(data: CreateUserData): Promise<ManagedUser
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to create user");
-  }
-  return res.json();
+  return parseResponseJson<ManagedUser>(res, "Failed to create user");
 }
 
 export async function updateAdminUser(
@@ -561,11 +555,7 @@ export async function updateAdminUser(
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update user");
-  }
-  return res.json();
+  return parseResponseJson<ManagedUser>(res, "Failed to update user");
 }
 
 export async function deleteAdminUser(id: string): Promise<void> {
@@ -573,10 +563,5 @@ export async function deleteAdminUser(id: string): Promise<void> {
     method: "DELETE",
     headers: getAuthHeaders(),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to delete user");
-  }
+  await ensureOkVoid(res, "Failed to delete user");
 }
-
-

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ManagedUser, CreateUserData, UserAccountStatus, UserRole } from "../../types";
 import { fetchAdminUsers, createAdminUser, updateAdminUser, deleteAdminUser } from "../../api";
 import { useAuth } from "../../context/AuthContext";
@@ -40,6 +40,7 @@ export default function AdminUsers() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
 
   // Add User Modal
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -75,6 +76,27 @@ export default function AdminUsers() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSynced, setLastSynced] = useState<Date>(new Date());
 
+  const isMountedRef = useRef(true);
+  const msgTimerRef = useRef<number | null>(null);
+  const errTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  const flashSuccess = (msg: string, ms = 4000) => {
+    setSuccessMsg(msg);
+    if (msgTimerRef.current) window.clearTimeout(msgTimerRef.current);
+    msgTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) setSuccessMsg(null);
+    }, ms);
+  };
+
+  const flashError = (msg: string, ms = 5000) => {
+    setErrorMsg(msg);
+    if (errTimerRef.current) window.clearTimeout(errTimerRef.current);
+    errTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) setErrorMsg(null);
+    }, ms);
+  };
+
   const loadUsers = async (silent: boolean = false) => {
     try {
       if (!silent) {
@@ -82,23 +104,27 @@ export default function AdminUsers() {
       } else {
         setIsSyncing(true);
       }
-      setErrorMsg(null);
+      if (!silent) setErrorMsg(null);
       const data = await fetchAdminUsers();
+      if (!isMountedRef.current) return;
       setUsers(data || []);
       setLastSynced(new Date());
     } catch (err: any) {
-      if (!silent) {
+      if (!silent && isMountedRef.current) {
         setErrorMsg(err.message || "Failed to fetch users from server.");
       }
     } finally {
-      if (!silent) {
-        setLoading(false);
+      if (isMountedRef.current) {
+        if (!silent) {
+          setLoading(false);
+        }
+        setIsSyncing(false);
       }
-      setIsSyncing(false);
     }
   };
 
   useEffect(() => {
+    isMountedRef.current = true;
     loadUsers(false);
 
     const interval = setInterval(() => {
@@ -118,17 +144,38 @@ export default function AdminUsers() {
     window.addEventListener("user-registered", handleUserRegistered);
 
     return () => {
+      isMountedRef.current = false;
       clearInterval(interval);
+      if (msgTimerRef.current) window.clearTimeout(msgTimerRef.current);
+      if (errTimerRef.current) window.clearTimeout(errTimerRef.current);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
       window.removeEventListener("focus", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("user-registered", handleUserRegistered);
     };
   }, []);
 
-  const handleCopyId = (id: string) => {
-    navigator.clipboard.writeText(id);
+  const handleCopyId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+    } catch {
+      const el = document.createElement("textarea");
+      el.value = id;
+      el.style.position = "fixed";
+      el.style.opacity = "0";
+      document.body.appendChild(el);
+      el.select();
+      try {
+        document.execCommand("copy");
+      } finally {
+        document.body.removeChild(el);
+      }
+    }
     setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) setCopiedId(null);
+    }, 2000);
   };
 
   const resetForm = () => {
@@ -180,10 +227,10 @@ export default function AdminUsers() {
       setUsers((prev) => [created, ...prev]);
       setIsAddModalOpen(false);
       resetForm();
-      setSuccessMsg(
-        `User '${created.username}' created. Account can log in using username or email.`
+      flashSuccess(
+        `User '${created.username}' created. Account can log in using username or email.`,
+        5000
       );
-      setTimeout(() => setSuccessMsg(null), 5000);
       try {
         window.dispatchEvent(new Event("user-registered"));
       } catch {}
@@ -241,8 +288,7 @@ export default function AdminUsers() {
       const updated = await updateAdminUser(editingUser.id, payload);
       setUsers((prev) => prev.map((u) => (u.id === editingUser.id ? updated : u)));
       setEditingUser(null);
-      setSuccessMsg(`User '${updated.username}' updated successfully.`);
-      setTimeout(() => setSuccessMsg(null), 4000);
+      flashSuccess(`User '${updated.username}' updated successfully.`);
     } catch (err: any) {
       setEditFormError(err.message || "Failed to update user. Please try again.");
     } finally {
@@ -259,11 +305,9 @@ export default function AdminUsers() {
       setUsers((prev) => prev.filter((u) => u.id !== deleteTargetUser.id));
       const deletedName = deleteTargetUser.username;
       setDeleteTargetUser(null);
-      setSuccessMsg(`User '${deletedName}' has been deleted.`);
-      setTimeout(() => setSuccessMsg(null), 4000);
+      flashSuccess(`User '${deletedName}' has been deleted.`);
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to remove user.");
-      setTimeout(() => setErrorMsg(null), 5000);
+      flashError(err.message || "Failed to remove user.");
       setDeleteTargetUser(null);
     } finally {
       setDeleting(false);
@@ -672,10 +716,13 @@ export default function AdminUsers() {
 
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2.5">
-                          {u.avatarUrl && u.avatarUrl.length < 5000 ? (
+                          {u.avatarUrl && u.avatarUrl.length < 5000 && !failedAvatarIds[u.id] ? (
                             <img
                               src={u.avatarUrl}
                               alt={u.username}
+                              onError={() =>
+                                setFailedAvatarIds((prev) => ({ ...prev, [u.id]: true }))
+                              }
                               className="w-7 h-7 rounded-full object-cover border border-slate-700 shrink-0"
                             />
                           ) : (

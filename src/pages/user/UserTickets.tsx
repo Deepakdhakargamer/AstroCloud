@@ -50,6 +50,7 @@ export default function UserTickets() {
   const loadTickets = async () => {
     try {
       setLoading(true);
+      setActionError(null);
       const data = await fetchTickets();
       setTickets(data);
       const paramId = searchParams.get("ticketId");
@@ -58,6 +59,7 @@ export default function UserTickets() {
       }
     } catch (err: any) {
       console.error("Failed to load tickets:", err);
+      setActionError(err?.message || "Failed to load support tickets.");
     } finally {
       setLoading(false);
     }
@@ -80,8 +82,17 @@ export default function UserTickets() {
     };
   }, []);
 
+  useEffect(() => {
+    const paramId = searchParams.get("ticketId");
+    if (paramId !== selectedTicketId) {
+      setSelectedTicketId(paramId);
+      setReplyError(null);
+    }
+  }, [searchParams]);
+
   const selectTicket = (id: string | null) => {
     setSelectedTicketId(id);
+    setReplyError(null);
     if (id) {
       setSearchParams({ ticketId: id }, { replace: true });
     } else {
@@ -113,7 +124,7 @@ export default function UserTickets() {
         priority: newPriority,
         message: newMessage.trim(),
       });
-      setTickets([created, ...tickets]);
+      setTickets((prev) => [created, ...prev]);
       selectTicket(created.id);
       setShowCreateModal(false);
       setNewSubject("");
@@ -135,7 +146,7 @@ export default function UserTickets() {
       setReplying(true);
       setReplyError(null);
       const updated = await replyToTicket(selectedTicket.id, replyText.trim());
-      setTickets(tickets.map((t) => (t.id === updated.id ? updated : t)));
+      setTickets((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
       setReplyText("");
     } catch (err: any) {
       setReplyError(err.message || "Failed to post message.");
@@ -150,7 +161,7 @@ export default function UserTickets() {
       setClosingTicket(true);
       setActionError(null);
       const updated = await updateTicketStatus(closeTargetId, { status: "closed" });
-      setTickets(tickets.map((t) => (t.id === updated.id ? updated : t)));
+      setTickets((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
       setCloseTargetId(null);
     } catch (err: any) {
       setActionError(err.message || "Failed to close ticket.");

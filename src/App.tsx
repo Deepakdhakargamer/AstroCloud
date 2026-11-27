@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Link } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
+import PublicHeader from "./components/PublicHeader";
 import Home from "./pages/Home";
 import CategoryPlans from "./pages/CategoryPlans";
 import Login from "./pages/auth/Login";
@@ -29,6 +30,31 @@ import UserLayout from "./pages/user/UserLayout";
 import UserWelcome from "./pages/user/UserWelcome";
 import UserOverview from "./pages/user/UserOverview";
 import UserTickets from "./pages/user/UserTickets";
+
+function NotFoundPage() {
+  return (
+    <div className="min-h-screen bg-[#070A11] text-slate-100 flex flex-col">
+      <PublicHeader />
+      <main className="flex-1 flex items-center justify-center px-4 py-20">
+        <div className="max-w-md w-full bg-[#0F1624] border border-slate-800 rounded-2xl p-8 text-center space-y-4">
+          <div className="text-xs font-semibold uppercase tracking-widest text-indigo-400">404</div>
+          <h1 className="text-2xl font-display font-bold text-slate-100">Page Not Found</h1>
+          <p className="text-sm text-slate-400">
+            The route you requested does not exist or may have been moved.
+          </p>
+          <div className="pt-2">
+            <Link
+              to="/"
+              className="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors"
+            >
+              Return Home
+            </Link>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
 
 export default function App() {
   return (
@@ -78,6 +104,8 @@ export default function App() {
             <Route path="team" element={<AdminTeam />} />
             <Route path="tickets" element={<AdminTickets />} />
           </Route>
+
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </AuthProvider>
     </BrowserRouter>

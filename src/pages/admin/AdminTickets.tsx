@@ -76,8 +76,17 @@ export default function AdminTickets() {
     };
   }, [loadTickets]);
 
+  useEffect(() => {
+    const paramId = searchParams.get("ticketId");
+    if (paramId !== selectedTicketId) {
+      setSelectedTicketId(paramId);
+      setReplyError(null);
+    }
+  }, [searchParams]);
+
   const selectTicket = (id: string | null) => {
     setSelectedTicketId(id);
+    setReplyError(null);
     if (id) {
       setSearchParams({ ticketId: id }, { replace: true });
     } else {
@@ -95,7 +104,7 @@ export default function AdminTickets() {
       setReplying(true);
       setReplyError(null);
       const updated = await replyToTicket(selectedTicket.id, replyText.trim());
-      setTickets(tickets.map((t) => (t.id === updated.id ? updated : t)));
+      setTickets((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
       setReplyText("");
     } catch (err: any) {
       setReplyError(err.message || "Failed to send admin response.");
@@ -109,7 +118,7 @@ export default function AdminTickets() {
       setUpdatingStatus(true);
       setActionError(null);
       const updated = await updateTicketStatus(ticketId, { status: newStatus });
-      setTickets(tickets.map((t) => (t.id === updated.id ? updated : t)));
+      setTickets((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
     } catch (err: any) {
       setActionError(err.message || "Failed to update ticket status.");
     } finally {
@@ -121,7 +130,7 @@ export default function AdminTickets() {
     try {
       setActionError(null);
       const updated = await updateTicketStatus(ticketId, { priority: newPriority });
-      setTickets(tickets.map((t) => (t.id === updated.id ? updated : t)));
+      setTickets((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
     } catch (err: any) {
       setActionError(err.message || "Failed to update ticket priority.");
     }

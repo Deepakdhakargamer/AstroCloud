@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   fetchPlans,
@@ -28,15 +28,20 @@ export default function AdminPlans() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "edit">("add");
   const [currentPlan, setCurrentPlan] = useState<Partial<Plan>>({});
+  const [modalError, setModalError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [planToDelete, setPlanToDelete] = useState<Plan | null>(null);
 
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     loadData();
+    return () => {
+      if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+    };
   }, []);
 
   const loadData = async () => {
@@ -45,8 +50,8 @@ export default function AdminPlans() {
       const [p, c] = await Promise.all([fetchPlans(), fetchCategories()]);
       setPlans(p);
       setCategories(c);
-    } catch (err) {
-      showMessage("error", "Failed to load plans.");
+    } catch (err: any) {
+      showMessage("error", err?.message || "Failed to load plans.");
     } finally {
       setLoading(false);
     }
@@ -54,11 +59,13 @@ export default function AdminPlans() {
 
   const showMessage = (type: "success" | "error", text: string) => {
     setMessage({ type, text });
-    setTimeout(() => setMessage(null), 3500);
+    if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+    msgTimerRef.current = setTimeout(() => setMessage(null), 3500);
   };
 
   const handleOpenAdd = () => {
     setModalMode("add");
+    setModalError(null);
     setCurrentPlan({
       name: "",
       categoryId: categories.length > 0 ? categories[0].id : "",
@@ -73,6 +80,7 @@ export default function AdminPlans() {
 
   const handleOpenEdit = (plan: Plan) => {
     setModalMode("edit");
+    setModalError(null);
     setCurrentPlan({ ...plan });
     setIsModalOpen(true);
   };
@@ -84,6 +92,11 @@ export default function AdminPlans() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
+    if (!currentPlan.categoryId) {
+      setModalError("Please create and select a category before saving a plan.");
+      return;
+    }
     try {
       setSaving(true);
       if (modalMode === "add") {
@@ -97,8 +110,8 @@ export default function AdminPlans() {
       }
       setIsModalOpen(false);
       loadData();
-    } catch (err) {
-      showMessage("error", "Failed to save plan.");
+    } catch (err: any) {
+      setModalError(err?.message || "Failed to save plan.");
     } finally {
       setSaving(false);
     }
@@ -110,8 +123,8 @@ export default function AdminPlans() {
       await updatePlan(plan.id, { active: newStatus });
       showMessage("success", `Plan ${newStatus ? "activated" : "deactivated"} successfully.`);
       loadData();
-    } catch (err) {
-      showMessage("error", "Failed to update status.");
+    } catch (err: any) {
+      showMessage("error", err?.message || "Failed to update status.");
     }
   };
 
@@ -123,20 +136,34 @@ export default function AdminPlans() {
       setIsDeleteModalOpen(false);
       setPlanToDelete(null);
       loadData();
-    } catch (err) {
-      showMessage("error", "Failed to delete plan.");
+    } catch (err: any) {
+      showMessage("error", err?.message || "Failed to delete plan.");
     }
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setCurrentPlan({ ...currentPlan, imageUrl: reader.result as string });
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    const validTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"];
+    if (!validTypes.includes(file.type.toLowerCase())) {
+      setModalError("Please upload a valid PNG, JPG, WebP, or GIF image.");
+      return;
     }
+    if (file.size > 5 * 1024 * 1024) {
+      setModalError("Cover image file must be under 5MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === "string") {
+        setModalError(null);
+        setCurrentPlan({ ...currentPlan, imageUrl: reader.result });
+      }
+    };
+    reader.onerror = () => {
+      setModalError("Failed to read the selected image file.");
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -340,6 +367,12 @@ export default function AdminPlans() {
                 </button>
               </div>
               <div className="p-6 overflow-y-auto">
+                {modalError && (
+                  <div className="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{modalError}</span>
+                  </div>
+                )}
                 <form id="plan-form" onSubmit={handleSave} className="space-y-4">
                   <div className="space-y-1.5">
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
@@ -471,7 +504,7 @@ export default function AdminPlans() {
                       )}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
                         onChange={handleImageUpload}
                         className="flex-1 bg-[#070A11] border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500"
                       />

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   fetchTeam,
@@ -26,15 +26,20 @@ export default function AdminTeam() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "edit">("add");
   const [currentTeamMember, setCurrentTeamMember] = useState<Partial<TeamMember>>({});
+  const [modalError, setModalError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [teamMemberToDelete, setTeamMemberToDelete] = useState<TeamMember | null>(null);
 
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     loadData();
+    return () => {
+      if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+    };
   }, []);
 
   const loadData = async () => {
@@ -42,8 +47,8 @@ export default function AdminTeam() {
     try {
       const c = await fetchTeam();
       setTeamMembers(c);
-    } catch (err) {
-      showMessage("error", "Failed to load team members.");
+    } catch (err: any) {
+      showMessage("error", err?.message || "Failed to load team members.");
     } finally {
       setLoading(false);
     }
@@ -51,11 +56,13 @@ export default function AdminTeam() {
 
   const showMessage = (type: "success" | "error", text: string) => {
     setMessage({ type, text });
-    setTimeout(() => setMessage(null), 3500);
+    if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+    msgTimerRef.current = setTimeout(() => setMessage(null), 3500);
   };
 
   const handleOpenAdd = () => {
     setModalMode("add");
+    setModalError(null);
     setCurrentTeamMember({
       name: "",
       role: "",
@@ -67,6 +74,7 @@ export default function AdminTeam() {
 
   const handleOpenEdit = (teamMember: TeamMember) => {
     setModalMode("edit");
+    setModalError(null);
     setCurrentTeamMember({ ...teamMember });
     setIsModalOpen(true);
   };
@@ -78,6 +86,7 @@ export default function AdminTeam() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     try {
       setSaving(true);
       if (modalMode === "add") {
@@ -91,8 +100,8 @@ export default function AdminTeam() {
       }
       setIsModalOpen(false);
       loadData();
-    } catch (err) {
-      showMessage("error", "Failed to save team member.");
+    } catch (err: any) {
+      setModalError(err?.message || "Failed to save team member.");
     } finally {
       setSaving(false);
     }
@@ -104,8 +113,8 @@ export default function AdminTeam() {
       await updateTeamMember(teamMember.id, { active: newStatus });
       showMessage("success", `Member ${newStatus ? "activated" : "hidden"} successfully.`);
       loadData();
-    } catch (err) {
-      showMessage("error", "Failed to update status.");
+    } catch (err: any) {
+      showMessage("error", err?.message || "Failed to update status.");
     }
   };
 
@@ -117,20 +126,34 @@ export default function AdminTeam() {
       setIsDeleteModalOpen(false);
       setTeamMemberToDelete(null);
       loadData();
-    } catch (err) {
-      showMessage("error", "Failed to delete team member.");
+    } catch (err: any) {
+      showMessage("error", err?.message || "Failed to delete team member.");
     }
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setCurrentTeamMember({ ...currentTeamMember, imageUrl: reader.result as string });
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    const validTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"];
+    if (!validTypes.includes(file.type.toLowerCase())) {
+      setModalError("Please upload a valid PNG, JPG, WebP, or GIF image.");
+      return;
     }
+    if (file.size > 5 * 1024 * 1024) {
+      setModalError("Profile image file must be under 5MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === "string") {
+        setModalError(null);
+        setCurrentTeamMember({ ...currentTeamMember, imageUrl: reader.result });
+      }
+    };
+    reader.onerror = () => {
+      setModalError("Failed to read the selected image file.");
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -321,6 +344,12 @@ export default function AdminTeam() {
                 </button>
               </div>
               <div className="p-6 overflow-y-auto">
+                {modalError && (
+                  <div className="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{modalError}</span>
+                  </div>
+                )}
                 <form id="teamMember-form" onSubmit={handleSave} className="space-y-4">
                   <div className="space-y-1.5">
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
@@ -383,7 +412,7 @@ export default function AdminTeam() {
                       )}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
                         onChange={handleImageUpload}
                         className="flex-1 bg-[#070A11] border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500"
                       />

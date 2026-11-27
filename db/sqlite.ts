@@ -214,10 +214,13 @@ export function verifyPassword(password: string, storedHashOrPlain: string): boo
 }
 
 export function toSafeUser(user: UserRecord) {
-  const safeAvatar =
-    user.avatarUrl && user.avatarUrl.length > 100000
-      ? DEFAULT_AVATAR_URL
-      : user.avatarUrl || DEFAULT_AVATAR_URL;
+  const rawAvatar = typeof user.avatarUrl === "string" ? user.avatarUrl.trim() : "";
+  const isSafeAvatar =
+    rawAvatar.length > 0 &&
+    rawAvatar.length <= 2_500_000 &&
+    !rawAvatar.toLowerCase().startsWith("javascript:") &&
+    !rawAvatar.toLowerCase().startsWith("data:image/svg+xml");
+  const safeAvatar = isSafeAvatar ? rawAvatar : DEFAULT_AVATAR_URL;
 
   const displayName = user.displayName || user.username;
   return {
@@ -540,6 +543,7 @@ export function initDatabase(): void {
   }
 
   ensureRequiredAdmins();
+  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date().toISOString());
 }
 
 function migrateFromLegacyJsonOrSeedDefaults(): void {
@@ -999,11 +1003,19 @@ export function updateCategory(id: string, patch: Partial<Category>): Category |
   return updated;
 }
 
-export function deleteCategory(id: string): void {
+export function getCategoryById(id: string): Category | null {
+  const row = getDb().prepare("SELECT * FROM categories WHERE id = ?").get(id);
+  return row ? mapCategory(row) : null;
+}
+
+export function deleteCategory(id: string): boolean {
+  let deleted = false;
   runInTransaction((db) => {
     db.prepare("DELETE FROM plans WHERE category_id = ?").run(id);
-    db.prepare("DELETE FROM categories WHERE id = ?").run(id);
+    const res = db.prepare("DELETE FROM categories WHERE id = ?").run(id);
+    deleted = Number(res.changes || 0) > 0;
   });
+  return deleted;
 }
 
 // --- Plans CRUD ---
@@ -1074,8 +1086,9 @@ export function updatePlan(id: string, patch: Partial<Plan>): Plan | null {
   return updated;
 }
 
-export function deletePlan(id: string): void {
-  getDb().prepare("DELETE FROM plans WHERE id = ?").run(id);
+export function deletePlan(id: string): boolean {
+  const res = getDb().prepare("DELETE FROM plans WHERE id = ?").run(id);
+  return Number(res.changes || 0) > 0;
 }
 
 // --- Team Members CRUD ---
@@ -1115,8 +1128,9 @@ export function updateTeamMember(id: string, patch: Partial<TeamMember>): TeamMe
   return updated;
 }
 
-export function deleteTeamMember(id: string): void {
-  getDb().prepare("DELETE FROM team_members WHERE id = ?").run(id);
+export function deleteTeamMember(id: string): boolean {
+  const res = getDb().prepare("DELETE FROM team_members WHERE id = ?").run(id);
+  return Number(res.changes || 0) > 0;
 }
 
 // --- Payment Settings ---
@@ -1219,8 +1233,9 @@ export function incrementCouponUsage(id: string): void {
     .run(new Date().toISOString(), id);
 }
 
-export function deleteCoupon(id: string): void {
-  getDb().prepare("DELETE FROM coupons WHERE id = ?").run(id);
+export function deleteCoupon(id: string): boolean {
+  const res = getDb().prepare("DELETE FROM coupons WHERE id = ?").run(id);
+  return Number(res.changes || 0) > 0;
 }
 
 // --- Users & Sessions ---
@@ -1321,15 +1336,21 @@ export function deleteUser(id: string): void {
 
 export function createSession(userId: string): SessionRecord {
   const now = Date.now();
+  const nowIso = new Date(now).toISOString();
   const record: SessionRecord = {
     token: crypto.randomBytes(32).toString("hex"),
     userId,
-    createdAt: new Date(now).toISOString(),
+    createdAt: nowIso,
     expiresAt: new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString(),
   };
-  getDb()
-    .prepare("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
-    .run(record.token, record.userId, record.createdAt, record.expiresAt);
+  const db = getDb();
+  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(nowIso);
+  db.prepare("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(
+    record.token,
+    record.userId,
+    record.createdAt,
+    record.expiresAt
+  );
   return record;
 }
 

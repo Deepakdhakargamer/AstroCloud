@@ -21,18 +21,32 @@ export default function CategoryPlans() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
+    let isMounted = true;
     Promise.all([fetchPlans(), fetchCategories()])
       .then(([p, c]) => {
-        setPlans(p.filter((plan) => plan.active !== false));
-        setCategories(c.filter((cat) => cat.active !== false));
+        if (!isMounted) return;
+        const activeCats = c.filter((cat) => cat.active !== false);
+        const activeCatIds = new Set(activeCats.map((cat) => cat.id));
+        setCategories(activeCats);
+        setPlans(p.filter((plan) => plan.active !== false && activeCatIds.has(plan.categoryId)));
       })
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!isMounted) return;
+        setLoadError(err?.message || "Failed to load compute plans.");
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const category = categories.find((c) => c.id === categoryId);
-  const filteredPlans = plans.filter((p) => p.categoryId === categoryId);
+  const filteredPlans = category ? plans.filter((p) => p.categoryId === category.id) : [];
 
   return (
     <div className="min-h-screen bg-[#070A11] text-slate-100 flex flex-col">
@@ -91,6 +105,24 @@ export default function CategoryPlans() {
             {[0, 1, 2].map((i) => (
               <div key={i} className="h-80 rounded-xl bg-[#0F1624] border border-slate-800 animate-pulse p-6" />
             ))}
+          </div>
+        ) : loadError ? (
+          <div className="p-12 rounded-xl bg-[#0F1624] border border-rose-500/30 text-center space-y-3">
+            <Server className="w-8 h-8 text-rose-400 mx-auto" />
+            <h2 className="text-lg font-display font-semibold text-rose-300">
+              Unable to load plans
+            </h2>
+            <p className="text-sm text-slate-400">{loadError}</p>
+          </div>
+        ) : !category ? (
+          <div className="p-12 rounded-xl bg-[#0F1624] border border-slate-800 text-center space-y-3">
+            <Server className="w-8 h-8 text-slate-500 mx-auto" />
+            <h2 className="text-lg font-display font-semibold text-slate-200">
+              Category not found or inactive
+            </h2>
+            <p className="text-sm text-slate-400">
+              Switch to another infrastructure category above or return to the homepage.
+            </p>
           </div>
         ) : filteredPlans.length === 0 ? (
           <div className="p-12 rounded-xl bg-[#0F1624] border border-slate-800 text-center space-y-3">

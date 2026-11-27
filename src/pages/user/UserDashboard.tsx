@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -18,6 +18,7 @@ import {
   Info,
   Search,
   CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 import { fetchOrders, fetchPlans } from "../../api";
 import { Order, Plan } from "../../types";
@@ -26,19 +27,23 @@ export default function UserDashboard() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedOrderForModal, setSelectedOrderForModal] = useState<Order | null>(null);
   const [previewProofUrl, setPreviewProofUrl] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadOrders = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const data = await fetchOrders();
       setOrders(data);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to load user orders:", err);
+      setLoadError(err?.message || "Failed to load your orders.");
     } finally {
       setLoading(false);
     }
@@ -49,12 +54,27 @@ export default function UserDashboard() {
     fetchPlans()
       .then((p) => setPlans(p))
       .catch((err) => console.error("Failed to load plans:", err));
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
   }, []);
 
-  const copyToClipboard = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
+  const copyToClipboard = async (text: string, id: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+    }
     setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedId(null), 2000);
   };
 
   const normalizeStatus = (status: string): "pending" | "approved" | "rejected" => {
@@ -171,6 +191,18 @@ export default function UserDashboard() {
           </Link>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            {loadError}
+          </span>
+          <button type="button" onClick={() => setLoadError(null)} className="text-xs hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Interactive Status Filter Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   ShoppingCart,
@@ -38,26 +38,45 @@ export default function AdminOrders() {
   const [previewProofUrl, setPreviewProofUrl] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const isMountedRef = useRef(true);
+  const notifyTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
   const loadOrders = async () => {
     try {
       setLoading(true);
       const data = await fetchOrders();
-      setOrders(data);
+      if (isMountedRef.current) {
+        setOrders(data);
+      }
     } catch (err: any) {
       console.error("Failed to load admin orders:", err);
-      showNotification("error", err.message || "Failed to load orders from database.");
+      if (isMountedRef.current) {
+        showNotification("error", err.message || "Failed to load orders from database.");
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
+    isMountedRef.current = true;
     loadOrders();
+    return () => {
+      isMountedRef.current = false;
+      if (notifyTimerRef.current) window.clearTimeout(notifyTimerRef.current);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
   }, []);
 
   const showNotification = (type: "success" | "error", message: string) => {
     setNotification({ type, message });
-    setTimeout(() => setNotification(null), 4000);
+    if (notifyTimerRef.current) window.clearTimeout(notifyTimerRef.current);
+    notifyTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) setNotification(null);
+    }, 4000);
   };
 
   const handleStatusChange = async (
@@ -114,10 +133,27 @@ export default function AdminOrders() {
     await handleStatusChange(targetOrder.id, "approved", note);
   };
 
-  const copyToClipboard = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
+  const copyToClipboard = async (text: string, id: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const el = document.createElement("textarea");
+      el.value = text;
+      el.style.position = "fixed";
+      el.style.opacity = "0";
+      document.body.appendChild(el);
+      el.select();
+      try {
+        document.execCommand("copy");
+      } finally {
+        document.body.removeChild(el);
+      }
+    }
     setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) setCopiedId(null);
+    }, 2000);
   };
 
   const normalizeStatus = (status: string): "pending" | "approved" | "rejected" => {

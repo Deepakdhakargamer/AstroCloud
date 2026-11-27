@@ -17,6 +17,7 @@ import {
   normalizeTicketPriority,
   normalizeTicketStatus,
   getCategories,
+  getCategoryById,
   createCategory,
   updateCategory,
   deleteCategory,
@@ -100,6 +101,32 @@ function setNoCacheHeaders(res: express.Response): void {
   res.setHeader("Expires", "0");
 }
 
+function isSafeImageOrUrl(
+  rawValue: unknown,
+  options: { allowEmpty?: boolean; maxDataUrlLength?: number } = {}
+): boolean {
+  const { allowEmpty = true, maxDataUrlLength = 14_000_000 } = options;
+  if (rawValue === undefined || rawValue === null) return allowEmpty;
+  if (typeof rawValue !== "string") return false;
+  const val = rawValue.trim();
+  if (!val) return allowEmpty;
+
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val)) {
+    return val.length <= maxDataUrlLength;
+  }
+
+  if ((val.startsWith("/assets/") || val.startsWith("/src/assets/")) && !val.includes("..")) {
+    return true;
+  }
+
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function evaluateCoupon(
   coupon: Coupon,
   planPrice: number
@@ -110,9 +137,11 @@ function evaluateCoupon(
 
   if (coupon.expiryDate) {
     const expiry = new Date(coupon.expiryDate);
-    expiry.setHours(23, 59, 59, 999);
-    if (expiry.getTime() < Date.now()) {
-      return { valid: false, error: "This coupon has expired.", discountAmount: 0, finalAmount: planPrice };
+    if (!isNaN(expiry.getTime())) {
+      expiry.setHours(23, 59, 59, 999);
+      if (expiry.getTime() < Date.now()) {
+        return { valid: false, error: "This coupon has expired.", discountAmount: 0, finalAmount: planPrice };
+      }
     }
   }
 
@@ -150,9 +179,18 @@ async function startServer() {
 
   const app = express();
   const PORT = 3000;
+  app.set("etag", false);
 
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+
+  app.use("/api", (req, res, next) => {
+    setNoCacheHeaders(res);
+    if (req.body === undefined || req.body === null || typeof req.body !== "object" || Array.isArray(req.body)) {
+      req.body = {};
+    }
+    next();
+  });
 
   // --- Categories ---
   app.get("/api/categories", (_req, res) => {
@@ -166,12 +204,21 @@ async function startServer() {
       return res.status(403).json({ error: "Unauthorized: Admin access required." });
     }
 
+    const name = String(req.body.name || "").trim();
+    if (!name) {
+      return res.status(400).json({ error: "Category name is required." });
+    }
+    if (req.body.imageUrl !== undefined && !isSafeImageOrUrl(req.body.imageUrl, { allowEmpty: true })) {
+      return res.status(400).json({ error: "Invalid category image URL or format." });
+    }
+
+    const cleanImg = typeof req.body.imageUrl === "string" ? req.body.imageUrl.trim() : "";
     const newCategory: Category = {
       id: Date.now().toString(),
-      name: String(req.body.name || "").trim(),
+      name,
       description: String(req.body.description || "").trim(),
       active: req.body.active !== undefined ? Boolean(req.body.active) : true,
-      imageUrl: req.body.imageUrl ? String(req.body.imageUrl) : undefined,
+      imageUrl: cleanImg || undefined,
     };
     res.status(201).json(createCategory(newCategory));
   });
@@ -182,13 +229,27 @@ async function startServer() {
       return res.status(403).json({ error: "Unauthorized: Admin access required." });
     }
 
+    let cleanName: string | undefined;
+    if (req.body.name !== undefined) {
+      cleanName = String(req.body.name).trim();
+      if (!cleanName) {
+        return res.status(400).json({ error: "Category name cannot be empty." });
+      }
+    }
+    if (req.body.imageUrl !== undefined && !isSafeImageOrUrl(req.body.imageUrl, { allowEmpty: true })) {
+      return res.status(400).json({ error: "Invalid category image URL or format." });
+    }
+
     const updated = updateCategory(req.params.id, {
-      name: req.body.name,
-      description: req.body.description,
+      name: cleanName,
+      description: req.body.description !== undefined ? String(req.body.description).trim() : undefined,
       active: req.body.active,
-      imageUrl: req.body.imageUrl,
+      imageUrl:
+        req.body.imageUrl !== undefined
+          ? String(req.body.imageUrl || "").trim() || undefined
+          : undefined,
     });
-    if (!updated) return res.status(404).json({ error: "Not found" });
+    if (!updated) return res.status(404).json({ error: "Category not found." });
     res.json(updated);
   });
 
@@ -198,7 +259,8 @@ async function startServer() {
       return res.status(403).json({ error: "Unauthorized: Admin access required." });
     }
 
-    deleteCategory(req.params.id);
+    const deleted = deleteCategory(req.params.id);
+    if (!deleted) return res.status(404).json({ error: "Category not found." });
     res.status(204).send();
   });
 
@@ -214,17 +276,39 @@ async function startServer() {
       return res.status(403).json({ error: "Unauthorized: Admin access required." });
     }
 
+    const name = String(req.body.name || "").trim();
+    const categoryId = String(req.body.categoryId || "").trim();
+    const cpu = String(req.body.cpu || "").trim();
+    const ram = String(req.body.ram || "").trim();
+    const storage = String(req.body.storage || "").trim();
+    const bandwidth = String(req.body.bandwidth || "").trim();
+    const price = Number(req.body.price);
+
+    if (!name || !categoryId || !cpu || !ram || !storage || !bandwidth) {
+      return res.status(400).json({ error: "Plan name, category, CPU, RAM, storage, and bandwidth are required." });
+    }
+    if (!Number.isFinite(price) || price < 0) {
+      return res.status(400).json({ error: "Plan price must be a valid non-negative number." });
+    }
+    if (!getCategoryById(categoryId)) {
+      return res.status(400).json({ error: "Selected category does not exist." });
+    }
+    if (req.body.imageUrl !== undefined && !isSafeImageOrUrl(req.body.imageUrl, { allowEmpty: true })) {
+      return res.status(400).json({ error: "Invalid plan image URL or format." });
+    }
+
+    const cleanImg = typeof req.body.imageUrl === "string" ? req.body.imageUrl.trim() : "";
     const newPlan: Plan = {
       id: Date.now().toString(),
-      name: String(req.body.name || "").trim(),
-      categoryId: String(req.body.categoryId || ""),
-      cpu: String(req.body.cpu || ""),
-      ram: String(req.body.ram || ""),
-      storage: String(req.body.storage || ""),
-      bandwidth: String(req.body.bandwidth || ""),
-      price: Number(req.body.price),
+      name,
+      categoryId,
+      cpu,
+      ram,
+      storage,
+      bandwidth,
+      price,
       active: req.body.active !== undefined ? Boolean(req.body.active) : true,
-      imageUrl: req.body.imageUrl ? String(req.body.imageUrl) : undefined,
+      imageUrl: cleanImg || undefined,
     };
     res.status(201).json(createPlan(newPlan));
   });
@@ -235,18 +319,58 @@ async function startServer() {
       return res.status(403).json({ error: "Unauthorized: Admin access required." });
     }
 
-    const updated = updatePlan(req.params.id, {
-      name: req.body.name,
-      categoryId: req.body.categoryId,
-      cpu: req.body.cpu,
-      ram: req.body.ram,
-      storage: req.body.storage,
-      bandwidth: req.body.bandwidth,
-      price: req.body.price !== undefined ? Number(req.body.price) : undefined,
-      active: req.body.active,
-      imageUrl: req.body.imageUrl,
-    });
-    if (!updated) return res.status(404).json({ error: "Not found" });
+    const patch: Partial<Plan> = {};
+    if (req.body.name !== undefined) {
+      const val = String(req.body.name).trim();
+      if (!val) return res.status(400).json({ error: "Plan name cannot be empty." });
+      patch.name = val;
+    }
+    if (req.body.categoryId !== undefined) {
+      const val = String(req.body.categoryId).trim();
+      if (!val || !getCategoryById(val)) {
+        return res.status(400).json({ error: "Selected category does not exist." });
+      }
+      patch.categoryId = val;
+    }
+    if (req.body.cpu !== undefined) {
+      const val = String(req.body.cpu).trim();
+      if (!val) return res.status(400).json({ error: "CPU specification cannot be empty." });
+      patch.cpu = val;
+    }
+    if (req.body.ram !== undefined) {
+      const val = String(req.body.ram).trim();
+      if (!val) return res.status(400).json({ error: "RAM specification cannot be empty." });
+      patch.ram = val;
+    }
+    if (req.body.storage !== undefined) {
+      const val = String(req.body.storage).trim();
+      if (!val) return res.status(400).json({ error: "Storage specification cannot be empty." });
+      patch.storage = val;
+    }
+    if (req.body.bandwidth !== undefined) {
+      const val = String(req.body.bandwidth).trim();
+      if (!val) return res.status(400).json({ error: "Bandwidth specification cannot be empty." });
+      patch.bandwidth = val;
+    }
+    if (req.body.price !== undefined) {
+      const price = Number(req.body.price);
+      if (!Number.isFinite(price) || price < 0) {
+        return res.status(400).json({ error: "Plan price must be a valid non-negative number." });
+      }
+      patch.price = price;
+    }
+    if (req.body.active !== undefined) {
+      patch.active = Boolean(req.body.active);
+    }
+    if (req.body.imageUrl !== undefined) {
+      if (!isSafeImageOrUrl(req.body.imageUrl, { allowEmpty: true })) {
+        return res.status(400).json({ error: "Invalid plan image URL or format." });
+      }
+      patch.imageUrl = String(req.body.imageUrl || "").trim() || undefined;
+    }
+
+    const updated = updatePlan(req.params.id, patch);
+    if (!updated) return res.status(404).json({ error: "Plan not found." });
     res.json(updated);
   });
 
@@ -256,7 +380,8 @@ async function startServer() {
       return res.status(403).json({ error: "Unauthorized: Admin access required." });
     }
 
-    deletePlan(req.params.id);
+    const deleted = deletePlan(req.params.id);
+    if (!deleted) return res.status(404).json({ error: "Plan not found." });
     res.status(204).send();
   });
 
@@ -272,12 +397,22 @@ async function startServer() {
       return res.status(403).json({ error: "Unauthorized: Admin access required." });
     }
 
+    const name = String(req.body.name || "").trim();
+    const role = String(req.body.role || "").trim();
+    if (!name || !role) {
+      return res.status(400).json({ error: "Team member name and role are required." });
+    }
+    if (req.body.imageUrl !== undefined && !isSafeImageOrUrl(req.body.imageUrl, { allowEmpty: true })) {
+      return res.status(400).json({ error: "Invalid team member image URL or format." });
+    }
+
+    const cleanImg = typeof req.body.imageUrl === "string" ? req.body.imageUrl.trim() : "";
     const newMember: TeamMember = {
       id: Date.now().toString(),
-      name: String(req.body.name || "").trim(),
-      role: String(req.body.role || "").trim(),
+      name,
+      role,
       description: String(req.body.description || "").trim(),
-      imageUrl: req.body.imageUrl ? String(req.body.imageUrl) : undefined,
+      imageUrl: cleanImg || undefined,
       active: req.body.active !== undefined ? Boolean(req.body.active) : true,
     };
     res.status(201).json(createTeamMember(newMember));
@@ -289,14 +424,31 @@ async function startServer() {
       return res.status(403).json({ error: "Unauthorized: Admin access required." });
     }
 
+    let cleanName: string | undefined;
+    if (req.body.name !== undefined) {
+      cleanName = String(req.body.name).trim();
+      if (!cleanName) return res.status(400).json({ error: "Team member name cannot be empty." });
+    }
+    let cleanRole: string | undefined;
+    if (req.body.role !== undefined) {
+      cleanRole = String(req.body.role).trim();
+      if (!cleanRole) return res.status(400).json({ error: "Team member role cannot be empty." });
+    }
+    if (req.body.imageUrl !== undefined && !isSafeImageOrUrl(req.body.imageUrl, { allowEmpty: true })) {
+      return res.status(400).json({ error: "Invalid team member image URL or format." });
+    }
+
     const updated = updateTeamMember(req.params.id, {
-      name: req.body.name,
-      role: req.body.role,
-      description: req.body.description,
-      imageUrl: req.body.imageUrl,
+      name: cleanName,
+      role: cleanRole,
+      description: req.body.description !== undefined ? String(req.body.description).trim() : undefined,
+      imageUrl:
+        req.body.imageUrl !== undefined
+          ? String(req.body.imageUrl || "").trim() || undefined
+          : undefined,
       active: req.body.active,
     });
-    if (!updated) return res.status(404).json({ error: "Not found" });
+    if (!updated) return res.status(404).json({ error: "Team member not found." });
     res.json(updated);
   });
 
@@ -306,7 +458,8 @@ async function startServer() {
       return res.status(403).json({ error: "Unauthorized: Admin access required." });
     }
 
-    deleteTeamMember(req.params.id);
+    const deleted = deleteTeamMember(req.params.id);
+    if (!deleted) return res.status(404).json({ error: "Team member not found." });
     res.status(204).send();
   });
 
@@ -323,6 +476,9 @@ async function startServer() {
     }
 
     const { qrImageUrl, upiId, accountName, instructions } = req.body;
+    if (qrImageUrl !== undefined && !isSafeImageOrUrl(qrImageUrl, { allowEmpty: true })) {
+      return res.status(400).json({ error: "Invalid QR image URL or format." });
+    }
     const updated = updatePaymentSettings({ qrImageUrl, upiId, accountName, instructions });
     res.json(updated);
   });
@@ -341,6 +497,10 @@ async function startServer() {
     const plan = getPlanById(String(planId));
     if (!plan) {
       return res.status(404).json({ error: "Selected plan not found." });
+    }
+    const cat = getCategoryById(plan.categoryId);
+    if (plan.active === false || cat?.active === false) {
+      return res.status(400).json({ error: "Selected plan is currently unavailable." });
     }
 
     const coupon = getCouponByCode(code);
@@ -395,11 +555,44 @@ async function startServer() {
 
     const discountType = req.body.discountType === "fixed" ? "fixed" : "percentage";
     const discountValue = Number(req.body.discountValue);
-    if (isNaN(discountValue) || discountValue <= 0) {
+    if (!Number.isFinite(discountValue) || discountValue <= 0) {
       return res.status(400).json({ error: "Discount value must be a positive number." });
     }
     if (discountType === "percentage" && discountValue > 100) {
       return res.status(400).json({ error: "Percentage discount cannot exceed 100%." });
+    }
+
+    let minOrderAmount: number | undefined = undefined;
+    if (req.body.minOrderAmount !== undefined && req.body.minOrderAmount !== null && req.body.minOrderAmount !== "") {
+      minOrderAmount = Number(req.body.minOrderAmount);
+      if (!Number.isFinite(minOrderAmount) || minOrderAmount < 0) {
+        return res.status(400).json({ error: "Minimum order amount must be 0 or greater." });
+      }
+    }
+
+    let maxDiscount: number | undefined = undefined;
+    if (req.body.maxDiscount !== undefined && req.body.maxDiscount !== null && req.body.maxDiscount !== "") {
+      maxDiscount = Number(req.body.maxDiscount);
+      if (!Number.isFinite(maxDiscount) || maxDiscount <= 0) {
+        return res.status(400).json({ error: "Maximum discount cap must be greater than 0." });
+      }
+    }
+
+    let usageLimit: number | undefined = undefined;
+    if (req.body.usageLimit !== undefined && req.body.usageLimit !== null && req.body.usageLimit !== "") {
+      usageLimit = Number(req.body.usageLimit);
+      if (!Number.isInteger(usageLimit) || usageLimit <= 0) {
+        return res.status(400).json({ error: "Usage limit must be a positive whole number." });
+      }
+    }
+
+    let expiryDate: string | undefined = undefined;
+    if (req.body.expiryDate) {
+      const cleanDate = String(req.body.expiryDate).trim();
+      if (isNaN(new Date(cleanDate).getTime())) {
+        return res.status(400).json({ error: "Expiry date is invalid." });
+      }
+      expiryDate = cleanDate;
     }
 
     const newCoupon: Coupon = {
@@ -407,19 +600,10 @@ async function startServer() {
       code: rawCode,
       discountType,
       discountValue,
-      minOrderAmount:
-        req.body.minOrderAmount !== undefined && req.body.minOrderAmount !== ""
-          ? Number(req.body.minOrderAmount)
-          : undefined,
-      maxDiscount:
-        req.body.maxDiscount !== undefined && req.body.maxDiscount !== ""
-          ? Number(req.body.maxDiscount)
-          : undefined,
-      expiryDate: req.body.expiryDate ? String(req.body.expiryDate).trim() : undefined,
-      usageLimit:
-        req.body.usageLimit !== undefined && req.body.usageLimit !== ""
-          ? Number(req.body.usageLimit)
-          : undefined,
+      minOrderAmount,
+      maxDiscount,
+      expiryDate,
+      usageLimit,
       currentUsage: 0,
       active: req.body.active !== undefined ? Boolean(req.body.active) : true,
       createdAt: new Date().toISOString(),
@@ -440,8 +624,11 @@ async function startServer() {
       return res.status(404).json({ error: "Coupon not found." });
     }
 
-    if (req.body.code) {
+    if (req.body.code !== undefined) {
       const codeUpper = req.body.code.toString().trim().toUpperCase();
+      if (!codeUpper) {
+        return res.status(400).json({ error: "Coupon code cannot be empty." });
+      }
       const conflict = getCouponByCode(codeUpper);
       if (conflict && conflict.id !== existing.id) {
         return res.status(400).json({ error: `Coupon code '${codeUpper}' is already taken.` });
@@ -449,13 +636,13 @@ async function startServer() {
       existing.code = codeUpper;
     }
 
-    if (req.body.discountType) {
+    if (req.body.discountType !== undefined) {
       existing.discountType = req.body.discountType === "fixed" ? "fixed" : "percentage";
     }
 
     if (req.body.discountValue !== undefined) {
       const val = Number(req.body.discountValue);
-      if (isNaN(val) || val <= 0) {
+      if (!Number.isFinite(val) || val <= 0) {
         return res.status(400).json({ error: "Discount value must be greater than 0." });
       }
       if (existing.discountType === "percentage" && val > 100) {
@@ -465,16 +652,48 @@ async function startServer() {
     }
 
     if (req.body.minOrderAmount !== undefined) {
-      existing.minOrderAmount = req.body.minOrderAmount !== "" ? Number(req.body.minOrderAmount) : undefined;
+      if (req.body.minOrderAmount === "" || req.body.minOrderAmount === null) {
+        existing.minOrderAmount = undefined;
+      } else {
+        const val = Number(req.body.minOrderAmount);
+        if (!Number.isFinite(val) || val < 0) {
+          return res.status(400).json({ error: "Minimum order amount must be 0 or greater." });
+        }
+        existing.minOrderAmount = val;
+      }
     }
     if (req.body.maxDiscount !== undefined) {
-      existing.maxDiscount = req.body.maxDiscount !== "" ? Number(req.body.maxDiscount) : undefined;
+      if (req.body.maxDiscount === "" || req.body.maxDiscount === null) {
+        existing.maxDiscount = undefined;
+      } else {
+        const val = Number(req.body.maxDiscount);
+        if (!Number.isFinite(val) || val <= 0) {
+          return res.status(400).json({ error: "Maximum discount cap must be greater than 0." });
+        }
+        existing.maxDiscount = val;
+      }
     }
     if (req.body.expiryDate !== undefined) {
-      existing.expiryDate = req.body.expiryDate ? String(req.body.expiryDate).trim() : undefined;
+      if (!req.body.expiryDate) {
+        existing.expiryDate = undefined;
+      } else {
+        const cleanDate = String(req.body.expiryDate).trim();
+        if (isNaN(new Date(cleanDate).getTime())) {
+          return res.status(400).json({ error: "Expiry date is invalid." });
+        }
+        existing.expiryDate = cleanDate;
+      }
     }
     if (req.body.usageLimit !== undefined) {
-      existing.usageLimit = req.body.usageLimit !== "" ? Number(req.body.usageLimit) : undefined;
+      if (req.body.usageLimit === "" || req.body.usageLimit === null) {
+        existing.usageLimit = undefined;
+      } else {
+        const val = Number(req.body.usageLimit);
+        if (!Number.isInteger(val) || val <= 0) {
+          return res.status(400).json({ error: "Usage limit must be a positive whole number." });
+        }
+        existing.usageLimit = val;
+      }
     }
     if (req.body.active !== undefined) {
       existing.active = Boolean(req.body.active);
@@ -490,7 +709,8 @@ async function startServer() {
       return res.status(403).json({ error: "Unauthorized: Admin privileges required." });
     }
 
-    deleteCoupon(req.params.id);
+    const deleted = deleteCoupon(req.params.id);
+    if (!deleted) return res.status(404).json({ error: "Coupon not found." });
     res.status(204).send();
   });
 
@@ -587,7 +807,10 @@ async function startServer() {
         .json({ error: "Cannot change role or deactivate protected primary system administrator." });
     }
 
-    if (username && typeof username === "string" && username.trim().length >= 3) {
+    if (username !== undefined) {
+      if (typeof username !== "string" || username.trim().length < 3) {
+        return res.status(400).json({ error: "Username must be at least 3 characters long." });
+      }
       const cleanUsername = username.trim();
       if (cleanUsername.toLowerCase() !== targetUser.username.toLowerCase()) {
         if (getUserByUsername(cleanUsername, id)) {
@@ -598,10 +821,16 @@ async function startServer() {
     }
 
     if (displayName !== undefined || name !== undefined) {
-      targetUser.displayName = String(name !== undefined ? name : displayName || targetUser.username).trim();
+      const chosenDisplay = String(name !== undefined ? name : displayName || targetUser.username).trim();
+      if (chosenDisplay) {
+        targetUser.displayName = chosenDisplay;
+      }
     }
-    if (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
-      const cleanEmail = String(email).trim().toLowerCase();
+    if (email !== undefined) {
+      if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        return res.status(400).json({ error: "Please enter a valid email address." });
+      }
+      const cleanEmail = email.trim().toLowerCase();
       if (cleanEmail !== targetUser.email.toLowerCase()) {
         if (getUserByEmail(cleanEmail, id)) {
           return res.status(400).json({ error: "Email is already taken by another user." });
@@ -609,13 +838,22 @@ async function startServer() {
         targetUser.email = cleanEmail;
       }
     }
-    if (role && (role === "admin" || role === "user")) {
+    if (role !== undefined) {
+      if (role !== "admin" && role !== "user") {
+        return res.status(400).json({ error: "Invalid user role." });
+      }
       targetUser.role = role;
     }
-    if (status && ["active", "suspended", "pending", "inactive", "disabled"].includes(status)) {
+    if (status !== undefined) {
+      if (!["active", "suspended", "pending", "inactive", "disabled"].includes(String(status))) {
+        return res.status(400).json({ error: "Invalid account status." });
+      }
       targetUser.status = status;
     }
-    if (password && typeof password === "string" && password.trim().length >= 6) {
+    if (password !== undefined && password !== null && String(password).length > 0) {
+      if (typeof password !== "string" || password.trim().length < 6) {
+        return res.status(400).json({ error: "Password must be at least 6 characters long." });
+      }
       targetUser.passwordHash = hashPassword(password.trim());
     }
     targetUser.updatedAt = new Date().toISOString();
@@ -701,14 +939,23 @@ async function startServer() {
     if (!plan) {
       return res.status(404).json({ error: "Selected plan does not exist." });
     }
+    const cat = getCategoryById(plan.categoryId);
+    if (plan.active === false || cat?.active === false) {
+      return res.status(400).json({ error: "Selected plan is currently unavailable for purchase." });
+    }
 
-    const screenshot = (req.body.paymentScreenshot || req.body.paymentProof || "").trim();
+    const screenshot =
+      typeof req.body.paymentScreenshot === "string"
+        ? req.body.paymentScreenshot.trim()
+        : typeof req.body.paymentProof === "string"
+          ? req.body.paymentProof.trim()
+          : "";
     if (!screenshot) {
       return res.status(400).json({
         error: "Payment proof screenshot is mandatory. Please upload your transaction screenshot before submitting.",
       });
     }
-    if (!screenshot.startsWith("data:image/") && !screenshot.startsWith("http://") && !screenshot.startsWith("https://")) {
+    if (!isSafeImageOrUrl(screenshot, { allowEmpty: false, maxDataUrlLength: 14_000_000 })) {
       return res.status(400).json({
         error: "Invalid payment screenshot format. Please upload a valid JPG, PNG, or WEBP image.",
       });
@@ -720,7 +967,8 @@ async function startServer() {
     let appliedCouponCode: string | undefined = undefined;
     let appliedCouponId: string | undefined = undefined;
 
-    const requestedCoupon = (req.body.couponCode || "").trim().toUpperCase();
+    const requestedCoupon =
+      typeof req.body.couponCode === "string" ? req.body.couponCode.trim().toUpperCase() : "";
     if (requestedCoupon) {
       const coupon = getCouponByCode(requestedCoupon);
       if (!coupon) {
@@ -738,7 +986,13 @@ async function startServer() {
 
     const resolvedUserName =
       user.displayName || user.username || (user.email ? user.email.split("@")[0] : "Customer");
-    const userNote = (req.body.userNote || req.body.note || "").trim() || undefined;
+    const userNote =
+      (typeof req.body.userNote === "string"
+        ? req.body.userNote
+        : typeof req.body.note === "string"
+          ? req.body.note
+          : ""
+      ).trim() || undefined;
     const nowIso = new Date().toISOString();
 
     const newOrder: Order = {
@@ -807,10 +1061,24 @@ async function startServer() {
       });
     }
 
+    let nextStatus: "approved" | "rejected" | "pending" | undefined = undefined;
+    if (req.body.status !== undefined) {
+      const rawStatus = String(req.body.status).toLowerCase().trim();
+      if (rawStatus === "approved" || rawStatus === "accept" || rawStatus === "accepted" || rawStatus === "complete" || rawStatus === "completed") {
+        nextStatus = "approved";
+      } else if (rawStatus === "rejected" || rawStatus === "reject") {
+        nextStatus = "rejected";
+      } else if (rawStatus === "pending") {
+        nextStatus = "pending";
+      } else {
+        return res.status(400).json({ error: "Invalid order status." });
+      }
+    }
+
     const updated = updateOrderRecord(req.params.id, {
-      status: req.body.status,
-      adminNote: req.body.adminNote,
-      userNote: req.body.userNote,
+      status: nextStatus,
+      adminNote: req.body.adminNote !== undefined ? String(req.body.adminNote || "").trim() : undefined,
+      userNote: req.body.userNote !== undefined ? String(req.body.userNote || "").trim() : undefined,
     });
     if (!updated) return res.status(404).json({ error: "Order not found" });
     res.json(updated);
@@ -980,18 +1248,37 @@ async function startServer() {
     }
 
     const { status, priority } = req.body;
+    const allowedStatuses = ["open", "in_progress", "resolved", "closed"];
+    const allowedPriorities = ["low", "medium", "high", "urgent"];
+
+    let cleanStatus: string | undefined;
+    if (status !== undefined) {
+      cleanStatus = String(status).trim().toLowerCase();
+      if (!allowedStatuses.includes(cleanStatus)) {
+        return res.status(400).json({ error: "Invalid ticket status." });
+      }
+    }
+
+    let cleanPriority: string | undefined;
+    if (priority !== undefined) {
+      cleanPriority = String(priority).trim().toLowerCase();
+      if (!allowedPriorities.includes(cleanPriority)) {
+        return res.status(400).json({ error: "Invalid ticket priority." });
+      }
+    }
+
     if (!admin) {
-      if (status && status !== "closed") {
+      if (cleanStatus && cleanStatus !== "closed") {
         return res.status(403).json({ error: "Users may only close their tickets." });
       }
-      if (priority) {
+      if (cleanPriority) {
         return res.status(403).json({ error: "Only admins can adjust ticket priority." });
       }
     }
 
     const updated = updateTicketMeta(ticket.id, {
-      status: status ? normalizeTicketStatus(status) : undefined,
-      priority: priority && admin ? normalizeTicketPriority(priority) : undefined,
+      status: cleanStatus ? normalizeTicketStatus(cleanStatus) : undefined,
+      priority: cleanPriority && admin ? normalizeTicketPriority(cleanPriority) : undefined,
     });
 
     res.json(updated);
@@ -1150,28 +1437,38 @@ async function startServer() {
       return res.status(401).json({ error: "Authentication required." });
     }
 
-    if (req.body.username !== undefined && String(req.body.username).trim().length >= 3) {
-      const cleanUsername = String(req.body.username).trim();
-      if (cleanUsername.toLowerCase() !== sessionUser.username.toLowerCase() && getUserByUsername(cleanUsername, sessionUser.id)) {
+    if (req.body.username !== undefined) {
+      if (typeof req.body.username !== "string" || req.body.username.trim().length < 3) {
+        return res.status(400).json({ error: "Username must be at least 3 characters long." });
+      }
+      const prevUsername = sessionUser.username;
+      const cleanUsername = req.body.username.trim();
+      if (cleanUsername.toLowerCase() !== prevUsername.toLowerCase() && getUserByUsername(cleanUsername, sessionUser.id)) {
         return res.status(400).json({ error: "This username is already taken." });
       }
       sessionUser.username = cleanUsername;
+      if (!sessionUser.displayName || sessionUser.displayName === prevUsername) {
+        sessionUser.displayName = cleanUsername;
+      }
     }
-    if (req.body.email !== undefined && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(req.body.email).trim())) {
-      const cleanEmail = String(req.body.email).trim().toLowerCase();
+    if (req.body.email !== undefined) {
+      if (typeof req.body.email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(req.body.email.trim())) {
+        return res.status(400).json({ error: "Please enter a valid email address." });
+      }
+      const cleanEmail = req.body.email.trim().toLowerCase();
       if (cleanEmail !== sessionUser.email.toLowerCase() && getUserByEmail(cleanEmail, sessionUser.id)) {
         return res.status(400).json({ error: "This email address is already in use." });
       }
       sessionUser.email = cleanEmail;
     }
     if (req.body.bio !== undefined) {
-      sessionUser.bio = String(req.body.bio);
+      sessionUser.bio = String(req.body.bio).slice(0, 300);
     }
     if (req.body.avatarUrl !== undefined) {
-      sessionUser.avatarUrl = String(req.body.avatarUrl);
-    }
-    if (req.body.password && typeof req.body.password === "string" && req.body.password.trim().length >= 6) {
-      sessionUser.passwordHash = hashPassword(req.body.password.trim());
+      if (!isSafeImageOrUrl(req.body.avatarUrl, { allowEmpty: true, maxDataUrlLength: 2_500_000 })) {
+        return res.status(400).json({ error: "Invalid avatar image URL or format." });
+      }
+      sessionUser.avatarUrl = String(req.body.avatarUrl || "").trim();
     }
     sessionUser.updatedAt = new Date().toISOString();
 
@@ -1204,6 +1501,40 @@ async function startServer() {
     updateUser(sessionUser);
 
     res.json({ success: true, message: "Password updated successfully." });
+  });
+
+  // --- API 404 Catch-All & Global JSON Error Handler ---
+  app.use("/api", (_req, res) => {
+    setNoCacheHeaders(res);
+    res.status(404).json({ error: "API endpoint not found." });
+  });
+
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      return next(err);
+    }
+    setNoCacheHeaders(res);
+
+    if (err?.type === "entity.parse.failed" || (err instanceof SyntaxError && "body" in err)) {
+      return res.status(400).json({ error: "Invalid request payload format." });
+    }
+    if (err?.type === "entity.too.large") {
+      return res.status(413).json({ error: "Request payload exceeds the maximum allowed size." });
+    }
+
+    console.error("Unhandled API error:", req.method, req.originalUrl, err);
+    const status =
+      typeof err?.status === "number" && err.status >= 400 && err.status < 600
+        ? err.status
+        : typeof err?.statusCode === "number" && err.statusCode >= 400 && err.statusCode < 600
+          ? err.statusCode
+          : 500;
+    const message =
+      status < 500 && typeof err?.message === "string" && err.message.trim()
+        ? err.message
+        : "An unexpected server error occurred. Please try again.";
+
+    return res.status(status).json({ error: message });
   });
 
   // --- Vite Middleware / Static Serving ---

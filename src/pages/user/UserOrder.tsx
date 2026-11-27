@@ -20,11 +20,14 @@ import {
 import { fetchUserProfile, updateUserProfile, changeUserPassword } from "../../api";
 import { UserProfile } from "../../types";
 import { useAuth } from "../../context/AuthContext";
+import avatarArchitectImg from "../../assets/images/avatar_preset_architect_1795684173324.jpg";
+import avatarEngineerImg from "../../assets/images/avatar_preset_engineer_1795684173477.jpg";
+import avatarSpecialistImg from "../../assets/images/avatar_preset_specialist_1795684174108.jpg";
 
 const AVATAR_PRESETS = [
-  { label: "Cloud Architect", url: "/src/assets/images/avatar_preset_architect_1795684173324.jpg" },
-  { label: "DevOps Engineer", url: "/src/assets/images/avatar_preset_engineer_1795684173477.jpg" },
-  { label: "Systems Specialist", url: "/src/assets/images/avatar_preset_specialist_1795684174108.jpg" },
+  { label: "Cloud Architect", url: avatarArchitectImg },
+  { label: "DevOps Engineer", url: avatarEngineerImg },
+  { label: "Systems Specialist", url: avatarSpecialistImg },
 ];
 
 export default function UserOrder() {
@@ -50,11 +53,22 @@ export default function UserOrder() {
 
   const [profileNotice, setProfileNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [passwordNotice, setPasswordNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [avatarImgError, setAvatarImgError] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const profileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const passwordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setAvatarImgError(false);
+  }, [avatarUrl]);
 
   useEffect(() => {
     loadProfile();
+    return () => {
+      if (profileTimerRef.current) clearTimeout(profileTimerRef.current);
+      if (passwordTimerRef.current) clearTimeout(passwordTimerRef.current);
+    };
   }, []);
 
   const loadProfile = async () => {
@@ -74,17 +88,23 @@ export default function UserOrder() {
     }
   };
 
+  const scheduleProfileNoticeClear = (ms: number) => {
+    if (profileTimerRef.current) clearTimeout(profileTimerRef.current);
+    profileTimerRef.current = setTimeout(() => setProfileNotice(null), ms);
+  };
+
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      setProfileNotice({ type: "error", text: "Please upload an image file (PNG, JPG, WebP)." });
+    const allowedTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"];
+    if (!allowedTypes.includes(file.type.toLowerCase())) {
+      setProfileNotice({ type: "error", text: "Please upload a valid PNG, JPG, WebP, or GIF image." });
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      setProfileNotice({ type: "error", text: "Image file must be under 5MB." });
+    if (file.size > 1_800_000) {
+      setProfileNotice({ type: "error", text: "Avatar image file must be under 1.8MB." });
       return;
     }
 
@@ -93,19 +113,24 @@ export default function UserOrder() {
       if (typeof reader.result === "string") {
         setAvatarUrl(reader.result);
         setProfileNotice({ type: "success", text: "Profile image uploaded. Click 'Save Profile' to apply." });
-        setTimeout(() => setProfileNotice(null), 3500);
+        scheduleProfileNoticeClear(3500);
       }
+    };
+    reader.onerror = () => {
+      setProfileNotice({ type: "error", text: "Failed to read the selected image file." });
     };
     reader.readAsDataURL(file);
   };
 
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
-    if (!username.trim()) {
-      setProfileNotice({ type: "error", text: "Username cannot be empty." });
+    const cleanUsername = username.trim();
+    const cleanEmail = email.trim();
+    if (cleanUsername.length < 3) {
+      setProfileNotice({ type: "error", text: "Username must be at least 3 characters long." });
       return;
     }
-    if (!email.trim() || !email.includes("@")) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setProfileNotice({ type: "error", text: "Please provide a valid email address." });
       return;
     }
@@ -113,8 +138,8 @@ export default function UserOrder() {
     try {
       setSavingProfile(true);
       const updated = await updateUserProfile({
-        username: username.trim(),
-        email: email.trim(),
+        username: cleanUsername,
+        email: cleanEmail,
         bio: bio.trim(),
         avatarUrl,
       });
@@ -122,7 +147,7 @@ export default function UserOrder() {
       setProfile(updated);
       updateLocalUser(updated);
       setProfileNotice({ type: "success", text: "Profile updated and saved successfully." });
-      setTimeout(() => setProfileNotice(null), 4000);
+      scheduleProfileNoticeClear(4000);
     } catch (err: any) {
       setProfileNotice({ type: "error", text: err.message || "Failed to save profile changes." });
     } finally {
@@ -134,6 +159,10 @@ export default function UserOrder() {
     e.preventDefault();
     setPasswordNotice(null);
 
+    if (profile?.hasPassword !== false && !currentPassword) {
+      setPasswordNotice({ type: "error", text: "Please enter your current password." });
+      return;
+    }
     if (!newPassword) {
       setPasswordNotice({ type: "error", text: "Please enter a new password." });
       return;
@@ -158,7 +187,8 @@ export default function UserOrder() {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      setTimeout(() => setPasswordNotice(null), 4500);
+      if (passwordTimerRef.current) clearTimeout(passwordTimerRef.current);
+      passwordTimerRef.current = setTimeout(() => setPasswordNotice(null), 4500);
     } catch (err: any) {
       setPasswordNotice({ type: "error", text: err.message || "Failed to update password." });
     } finally {
@@ -230,18 +260,19 @@ export default function UserOrder() {
           <div>
             <h2 className="text-lg font-display font-bold text-slate-100">Profile Photo</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Upload a custom image (max 5MB) or pick a preset portrait.
+              Upload a custom image (max 1.8MB) or pick a preset portrait.
             </p>
           </div>
 
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
             <div className="relative group shrink-0">
               <div className="w-24 h-24 rounded-xl bg-[#070A11] border border-slate-700 overflow-hidden flex items-center justify-center">
-                {avatarUrl ? (
+                {avatarUrl && !avatarImgError ? (
                   <img
                     src={avatarUrl}
                     alt={username || "User"}
                     referrerPolicy="no-referrer"
+                    onError={() => setAvatarImgError(true)}
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -311,11 +342,22 @@ export default function UserOrder() {
                   <button
                     type="button"
                     onClick={() => {
-                      if (customUrlInput.trim()) {
-                        setAvatarUrl(customUrlInput.trim());
-                        setCustomUrlInput("");
-                        setShowUrlInput(false);
+                      const trimmed = customUrlInput.trim();
+                      if (!trimmed) return;
+                      let validUrl = false;
+                      try {
+                        const parsed = new URL(trimmed);
+                        validUrl = parsed.protocol === "http:" || parsed.protocol === "https:";
+                      } catch {
+                        validUrl = false;
                       }
+                      if (!validUrl) {
+                        setProfileNotice({ type: "error", text: "Please enter a valid http:// or https:// image URL." });
+                        return;
+                      }
+                      setAvatarUrl(trimmed);
+                      setCustomUrlInput("");
+                      setShowUrlInput(false);
                     }}
                     className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold cursor-pointer"
                   >
@@ -478,12 +520,13 @@ export default function UserOrder() {
         <form onSubmit={handleChangePassword} className="space-y-4">
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-slate-300">
-              Current Password (Optional)
+              {profile?.hasPassword === false ? "Current Password (Optional)" : "Current Password *"}
             </label>
             <div className="relative">
               <KeyRound className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type={showCurrentPassword ? "text" : "password"}
+                required={profile?.hasPassword !== false}
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="Enter current password"

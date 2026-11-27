@@ -51,6 +51,7 @@ export default function PlanPurchase() {
   const [screenshotError, setScreenshotError] = useState<string | null>(null);
   const [userNote, setUserNote] = useState("");
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [qrImgError, setQrImgError] = useState(false);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
 
   // Order submission
@@ -59,6 +60,15 @@ export default function PlanPurchase() {
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!planId) {
@@ -67,24 +77,34 @@ export default function PlanPurchase() {
       return;
     }
 
+    let isMounted = true;
     Promise.all([fetchPlans(), fetchCategories(), fetchPaymentSettings()])
       .then(([plans, categories, pSettings]) => {
+        if (!isMounted) return;
         const foundPlan = plans.find((p) => p.id === planId);
+        const foundCat = foundPlan ? categories.find((c) => c.id === foundPlan.categoryId) : undefined;
         if (!foundPlan) {
           setPageError("Requested cloud plan could not be found.");
+        } else if (foundPlan.active === false || foundCat?.active === false) {
+          setPageError("This compute plan is currently unavailable for purchase.");
         } else {
           setPlan(foundPlan);
-          const foundCat = categories.find((c) => c.id === foundPlan.categoryId);
           if (foundCat) setCategory(foundCat);
         }
         setPaymentSettings(pSettings);
+        setQrImgError(false);
       })
       .catch((err) => {
+        if (!isMounted) return;
         setPageError(err.message || "Failed to load checkout details.");
       })
       .finally(() => {
-        setLoading(false);
+        if (isMounted) setLoading(false);
       });
+
+    return () => {
+      isMounted = false;
+    };
   }, [planId]);
 
   const handleApplyCoupon = async (e?: React.FormEvent) => {
@@ -121,11 +141,23 @@ export default function PlanPurchase() {
     setCouponSuccess(null);
   };
 
-  const handleCopyUpi = () => {
+  const handleCopyUpi = async () => {
     if (!paymentSettings?.upiId) return;
-    navigator.clipboard.writeText(paymentSettings.upiId);
+    try {
+      await navigator.clipboard.writeText(paymentSettings.upiId);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = paymentSettings.upiId;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+    }
     setCopiedUpi(true);
-    setTimeout(() => setCopiedUpi(false), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedUpi(false), 2000);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -208,7 +240,7 @@ export default function PlanPurchase() {
       });
 
       setSubmitSuccess(`Order #${newOrder.id} submitted successfully with status Pending.`);
-      setTimeout(() => {
+      redirectTimerRef.current = setTimeout(() => {
         navigate("/user/orders");
       }, 1400);
     } catch (err: any) {
@@ -539,11 +571,12 @@ export default function PlanPurchase() {
 
               <div className="p-5 rounded-xl bg-[#070A11] border border-slate-800 flex flex-col items-center text-center space-y-3">
                 <div className="p-2.5 bg-white rounded-xl">
-                  {paymentSettings?.qrImageUrl ? (
+                  {paymentSettings?.qrImageUrl && !qrImgError ? (
                     <img
                       src={paymentSettings.qrImageUrl}
                       alt="Payment QR Code"
                       referrerPolicy="no-referrer"
+                      onError={() => setQrImgError(true)}
                       className="w-44 h-44 object-contain"
                     />
                   ) : (

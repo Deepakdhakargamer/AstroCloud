@@ -36,9 +36,9 @@ export default function PublicFooter({ categories = [] }: PublicFooterProps) {
               ))
             ) : (
               <li>
-                <a href="/#plans" className="hover:text-slate-100 transition-colors">
+                <Link to="/#plans" className="hover:text-slate-100 transition-colors">
                   Explore Compute Plans
-                </a>
+                </Link>
               </li>
             )}
           </ul>
@@ -48,19 +48,19 @@ export default function PublicFooter({ categories = [] }: PublicFooterProps) {
           <h4 className="text-sm font-display font-semibold text-slate-200 mb-3.5">Platform</h4>
           <ul className="space-y-2.5 text-sm text-slate-400">
             <li>
-              <a href="/#infrastructure" className="hover:text-slate-100 transition-colors">
+              <Link to="/#infrastructure" className="hover:text-slate-100 transition-colors">
                 Global Locations
-              </a>
+              </Link>
             </li>
             <li>
-              <a href="/#capabilities" className="hover:text-slate-100 transition-colors">
+              <Link to="/#capabilities" className="hover:text-slate-100 transition-colors">
                 Security & DDoS Shield
-              </a>
+              </Link>
             </li>
             <li>
-              <a href="/#team" className="hover:text-slate-100 transition-colors">
+              <Link to="/#team" className="hover:text-slate-100 transition-colors">
                 Engineering Team
-              </a>
+              </Link>
             </li>
           </ul>
         </div>

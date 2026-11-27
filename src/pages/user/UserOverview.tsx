@@ -2,20 +2,33 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchOrders, fetchTickets } from "../../api";
 import { Order, SupportTicket } from "../../types";
-import { ShoppingCart, Clock, LifeBuoy, ArrowRight, CheckCircle2, XCircle } from "lucide-react";
+import { ShoppingCart, Clock, LifeBuoy, ArrowRight, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
 
 export default function UserOverview() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([fetchOrders().catch(() => []), fetchTickets().catch(() => [])])
+    let isMounted = true;
+    Promise.all([fetchOrders(), fetchTickets()])
       .then(([ordersData, ticketsData]) => {
+        if (!isMounted) return;
         setOrders(ordersData);
         setTickets(ticketsData);
+        setLoadError(null);
       })
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!isMounted) return;
+        setLoadError(err?.message || "Failed to load account summary.");
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const totalOrders = orders.length;
@@ -48,6 +61,18 @@ export default function UserOverview() {
           <ArrowRight className="w-3.5 h-3.5" />
         </Link>
       </div>
+
+      {loadError && (
+        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            {loadError}
+          </span>
+          <button type="button" onClick={() => setLoadError(null)} className="text-xs hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

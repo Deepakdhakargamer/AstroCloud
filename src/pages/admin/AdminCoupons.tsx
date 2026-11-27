@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Coupon } from "../../types";
 import {
   fetchAdminCoupons,
@@ -36,6 +36,7 @@ export default function AdminCoupons() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCoupon, setEditingCoupon] = useState<Coupon | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const [couponToDelete, setCouponToDelete] = useState<Coupon | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -49,19 +50,41 @@ export default function AdminCoupons() {
   const [usageLimit, setUsageLimit] = useState("");
   const [active, setActive] = useState(true);
 
+  const isMountedRef = useRef(true);
+  const msgTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
+    isMountedRef.current = true;
     loadCoupons();
+    return () => {
+      isMountedRef.current = false;
+      if (msgTimerRef.current) window.clearTimeout(msgTimerRef.current);
+    };
   }, []);
+
+  const flashSuccess = (msg: string, ms = 4000) => {
+    setSuccessMsg(msg);
+    if (msgTimerRef.current) window.clearTimeout(msgTimerRef.current);
+    msgTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) setSuccessMsg(null);
+    }, ms);
+  };
 
   const loadCoupons = async () => {
     try {
       setLoading(true);
       const data = await fetchAdminCoupons();
-      setCoupons(data || []);
+      if (isMountedRef.current) {
+        setCoupons(data || []);
+      }
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to load coupons");
+      if (isMountedRef.current) {
+        setErrorMsg(err.message || "Failed to load coupons");
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -75,6 +98,7 @@ export default function AdminCoupons() {
     setExpiryDate("");
     setUsageLimit("");
     setActive(true);
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -88,6 +112,7 @@ export default function AdminCoupons() {
     setExpiryDate(coupon.expiryDate ? coupon.expiryDate.split("T")[0] : "");
     setUsageLimit(coupon.usageLimit !== undefined ? coupon.usageLimit.toString() : "");
     setActive(coupon.active);
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -95,32 +120,61 @@ export default function AdminCoupons() {
     e.preventDefault();
     const cleanCode = code.trim().toUpperCase();
     if (!cleanCode) {
-      setErrorMsg("Coupon code cannot be empty.");
+      setModalError("Coupon code cannot be empty.");
       return;
     }
 
     const dVal = parseFloat(discountValue);
-    if (isNaN(dVal) || dVal <= 0) {
-      setErrorMsg("Discount value must be a positive number.");
+    if (!Number.isFinite(dVal) || dVal <= 0) {
+      setModalError("Discount value must be a positive number.");
       return;
     }
 
     if (discountType === "percentage" && dVal > 100) {
-      setErrorMsg("Percentage discount cannot exceed 100%.");
+      setModalError("Percentage discount cannot exceed 100%.");
       return;
     }
 
+    let parsedMinOrder: number | undefined;
+    if (minOrderAmount.trim() !== "") {
+      parsedMinOrder = parseFloat(minOrderAmount);
+      if (!Number.isFinite(parsedMinOrder) || parsedMinOrder < 0) {
+        setModalError("Minimum order amount cannot be negative.");
+        return;
+      }
+    }
+
+    let parsedMaxDiscount: number | undefined;
+    if (discountType === "percentage" && maxDiscount.trim() !== "") {
+      parsedMaxDiscount = parseFloat(maxDiscount);
+      if (!Number.isFinite(parsedMaxDiscount) || parsedMaxDiscount <= 0) {
+        setModalError("Maximum discount cap must be greater than zero.");
+        return;
+      }
+    }
+
+    let parsedUsageLimit: number | undefined;
+    if (usageLimit.trim() !== "") {
+      const n = Number(usageLimit);
+      if (!Number.isInteger(n) || n < 1) {
+        setModalError("Usage limit must be a whole number of at least 1.");
+        return;
+      }
+      parsedUsageLimit = n;
+    }
+
     setSubmitting(true);
+    setModalError(null);
     setErrorMsg(null);
 
     const payload: Partial<Coupon> = {
       code: cleanCode,
       discountType,
       discountValue: dVal,
-      minOrderAmount: minOrderAmount ? parseFloat(minOrderAmount) : undefined,
-      maxDiscount: maxDiscount ? parseFloat(maxDiscount) : undefined,
+      minOrderAmount: parsedMinOrder,
+      maxDiscount: parsedMaxDiscount,
       expiryDate: expiryDate || undefined,
-      usageLimit: usageLimit ? parseInt(usageLimit, 10) : undefined,
+      usageLimit: parsedUsageLimit,
       active,
     };
 
@@ -128,16 +182,15 @@ export default function AdminCoupons() {
       if (editingCoupon) {
         const updated = await updateAdminCoupon(editingCoupon.id, payload);
         setCoupons((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-        setSuccessMsg(`Coupon '${updated.code}' updated successfully.`);
+        flashSuccess(`Coupon '${updated.code}' updated successfully.`);
       } else {
         const created = await createAdminCoupon(payload);
         setCoupons((prev) => [created, ...prev]);
-        setSuccessMsg(`Coupon '${created.code}' created successfully.`);
+        flashSuccess(`Coupon '${created.code}' created successfully.`);
       }
       setModalOpen(false);
-      setTimeout(() => setSuccessMsg(null), 4000);
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to save coupon.");
+      setModalError(err.message || "Failed to save coupon.");
     } finally {
       setSubmitting(false);
     }
@@ -147,8 +200,7 @@ export default function AdminCoupons() {
     try {
       const updated = await updateAdminCoupon(coupon.id, { active: !coupon.active });
       setCoupons((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-      setSuccessMsg(`Coupon '${updated.code}' ${updated.active ? "activated" : "deactivated"}.`);
-      setTimeout(() => setSuccessMsg(null), 3000);
+      flashSuccess(`Coupon '${updated.code}' ${updated.active ? "activated" : "deactivated"}.`, 3000);
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to toggle coupon status.");
     }
@@ -160,9 +212,8 @@ export default function AdminCoupons() {
       setDeleting(true);
       await deleteAdminCoupon(couponToDelete.id);
       setCoupons((prev) => prev.filter((c) => c.id !== couponToDelete.id));
-      setSuccessMsg(`Coupon '${couponToDelete.code}' deleted.`);
+      flashSuccess(`Coupon '${couponToDelete.code}' deleted.`, 3000);
       setCouponToDelete(null);
-      setTimeout(() => setSuccessMsg(null), 3000);
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to delete coupon.");
     } finally {
@@ -173,6 +224,7 @@ export default function AdminCoupons() {
   const isExpired = (expiry?: string) => {
     if (!expiry) return false;
     const exp = new Date(expiry);
+    if (isNaN(exp.getTime())) return false;
     exp.setHours(23, 59, 59, 999);
     return exp.getTime() < Date.now();
   };
@@ -488,6 +540,13 @@ export default function AdminCoupons() {
               </div>
 
               <form onSubmit={handleSaveCoupon} className="p-6 space-y-4">
+                {modalError && (
+                  <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{modalError}</span>
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
                     Coupon Code *

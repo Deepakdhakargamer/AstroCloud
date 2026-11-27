@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   fetchCategories,
@@ -26,15 +26,20 @@ export default function AdminCategory() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "edit">("add");
   const [currentCategory, setCurrentCategory] = useState<Partial<Category>>({});
+  const [modalError, setModalError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [categoryToDelete, setCategoryToDelete] = useState<Category | null>(null);
 
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     loadData();
+    return () => {
+      if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+    };
   }, []);
 
   const loadData = async () => {
@@ -42,8 +47,8 @@ export default function AdminCategory() {
     try {
       const c = await fetchCategories();
       setCategories(c);
-    } catch (err) {
-      showMessage("error", "Failed to load categories.");
+    } catch (err: any) {
+      showMessage("error", err?.message || "Failed to load categories.");
     } finally {
       setLoading(false);
     }
@@ -51,11 +56,13 @@ export default function AdminCategory() {
 
   const showMessage = (type: "success" | "error", text: string) => {
     setMessage({ type, text });
-    setTimeout(() => setMessage(null), 3500);
+    if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+    msgTimerRef.current = setTimeout(() => setMessage(null), 3500);
   };
 
   const handleOpenAdd = () => {
     setModalMode("add");
+    setModalError(null);
     setCurrentCategory({
       name: "",
       description: "",
@@ -66,6 +73,7 @@ export default function AdminCategory() {
 
   const handleOpenEdit = (category: Category) => {
     setModalMode("edit");
+    setModalError(null);
     setCurrentCategory({ ...category });
     setIsModalOpen(true);
   };
@@ -77,6 +85,7 @@ export default function AdminCategory() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     try {
       setSaving(true);
       if (modalMode === "add") {
@@ -90,8 +99,8 @@ export default function AdminCategory() {
       }
       setIsModalOpen(false);
       loadData();
-    } catch (err) {
-      showMessage("error", "Failed to save category.");
+    } catch (err: any) {
+      setModalError(err?.message || "Failed to save category.");
     } finally {
       setSaving(false);
     }
@@ -103,8 +112,8 @@ export default function AdminCategory() {
       await updateCategory(category.id, { active: newStatus });
       showMessage("success", `Category ${newStatus ? "activated" : "deactivated"} successfully.`);
       loadData();
-    } catch (err) {
-      showMessage("error", "Failed to update status.");
+    } catch (err: any) {
+      showMessage("error", err?.message || "Failed to update status.");
     }
   };
 
@@ -116,20 +125,34 @@ export default function AdminCategory() {
       setIsDeleteModalOpen(false);
       setCategoryToDelete(null);
       loadData();
-    } catch (err) {
-      showMessage("error", "Failed to delete category.");
+    } catch (err: any) {
+      showMessage("error", err?.message || "Failed to delete category.");
     }
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setCurrentCategory({ ...currentCategory, imageUrl: reader.result as string });
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    const validTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"];
+    if (!validTypes.includes(file.type.toLowerCase())) {
+      setModalError("Please upload a valid PNG, JPG, WebP, or GIF image.");
+      return;
     }
+    if (file.size > 5 * 1024 * 1024) {
+      setModalError("Cover image file must be under 5MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === "string") {
+        setModalError(null);
+        setCurrentCategory({ ...currentCategory, imageUrl: reader.result });
+      }
+    };
+    reader.onerror = () => {
+      setModalError("Failed to read the selected image file.");
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -315,6 +338,12 @@ export default function AdminCategory() {
               </div>
 
               <div className="p-6 overflow-y-auto">
+                {modalError && (
+                  <div className="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{modalError}</span>
+                  </div>
+                )}
                 <form id="category-form" onSubmit={handleSave} className="space-y-4">
                   <div className="space-y-1.5">
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
@@ -362,7 +391,7 @@ export default function AdminCategory() {
                       )}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
                         onChange={handleImageUpload}
                         className="flex-1 bg-[#070A11] border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500"
                       />
@@ -419,7 +448,7 @@ export default function AdminCategory() {
               <p className="text-sm text-slate-400 mb-6 leading-relaxed">
                 Are you sure you want to delete{" "}
                 <span className="font-semibold text-slate-100">{categoryToDelete?.name}</span>?
-                This removes it from storefront listings while preserving existing plans.
+                This removes the category and all plans assigned to it from storefront listings.
               </p>
               <div className="flex justify-end gap-3">
                 <button
