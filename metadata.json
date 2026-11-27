@@ -1,0 +1,6 @@
+{
+  "name": "VPS Hosting Manager",
+  "description": "VPS Hosting management dashboard with admin and client views.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
