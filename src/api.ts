@@ -100,7 +100,7 @@ async function parseResponseJson<T>(res: Response, fallbackError: string): Promi
   const prefix = formatFallbackPrefix(fallbackError);
   if (!trimmed) {
     throw new EmptyServerResponseError(
-      `${prefix}: server returned an empty response. Please try again.`
+      `${prefix}: server returned an empty response (HTTP ${res.status}). Please refresh and try again.`
     );
   }
 
@@ -217,22 +217,9 @@ export async function registerUser(data: {
   } catch (err) {
     if (err instanceof EmptyServerResponseError) {
       await new Promise((r) => setTimeout(r, 300));
-      // If the initial request succeeded on the server before a proxy dropped the body, log in directly
-      try {
-        const loggedIn = await postLoginRequest({
-          identifier: data.email || data.username,
-          email: data.email,
-          username: data.username,
-          password: data.password,
-        });
-        setAuthToken(loggedIn.token);
-        return loggedIn;
-      } catch {
-        // Otherwise retry registration once
-        const retryBody = await postRegisterRequest(data);
-        setAuthToken(retryBody.token);
-        return retryBody;
-      }
+      const retryBody = await postRegisterRequest(data);
+      setAuthToken(retryBody.token);
+      return retryBody;
     }
     throw err;
   }

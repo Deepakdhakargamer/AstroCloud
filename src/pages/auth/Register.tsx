@@ -137,7 +137,28 @@ export default function Register() {
           {error && (
             <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <span>{error}</span>
+              <div className="flex-1 space-y-1.5">
+                <p>{error}</p>
+                {(error.toLowerCase().includes("already exists") ||
+                  error.toLowerCase().includes("log in")) && (
+                  <Link
+                    to="/login"
+                    className="inline-block text-xs font-semibold text-indigo-300 hover:text-indigo-200 underline underline-offset-2"
+                  >
+                    Go to Sign In
+                  </Link>
+                )}
+                {(error.toLowerCase().includes("empty response") ||
+                  error.toLowerCase().includes("refresh")) && (
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="inline-block text-xs font-semibold text-indigo-300 hover:text-indigo-200 underline underline-offset-2 cursor-pointer"
+                  >
+                    Reload page
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

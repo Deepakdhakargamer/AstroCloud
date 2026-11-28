@@ -1349,7 +1349,8 @@ async function startServer() {
       createUser(newUser);
       const session = createSession(newUser.id);
       setNoCacheHeaders(res);
-      return res.status(201).json({
+      res.type("application/json; charset=utf-8");
+      return res.status(200).json({
         user: toSafeUser(newUser),
         token: session.token,
       });
@@ -1414,7 +1415,8 @@ async function startServer() {
     try {
       const session = createSession(user.id);
       setNoCacheHeaders(res);
-      return res.json({
+      res.type("application/json; charset=utf-8");
+      return res.status(200).json({
         user: toSafeUser(user),
         token: session.token,
       });
@@ -1563,6 +1565,22 @@ async function startServer() {
 
   // --- Vite Middleware / Static Serving ---
   if (process.env.NODE_ENV !== "production") {
+    app.use((req, res, next) => {
+      if (
+        req.method === "GET" &&
+        (req.path === "/" || req.headers.accept?.includes("text/html") || req.path.startsWith("/src/"))
+      ) {
+        const origSetHeader = res.setHeader.bind(res);
+        res.setHeader = ((name: string, value: number | string | readonly string[]) => {
+          if (name.toLowerCase() === "cache-control") {
+            return origSetHeader(name, "no-store, no-cache, must-revalidate, proxy-revalidate");
+          }
+          return origSetHeader(name, value);
+        }) as typeof res.setHeader;
+        setNoCacheHeaders(res);
+      }
+      next();
+    });
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -1570,8 +1588,17 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(".html")) {
+            setNoCacheHeaders(res);
+          }
+        },
+      })
+    );
     app.get("*", (_req, res) => {
+      setNoCacheHeaders(res);
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
