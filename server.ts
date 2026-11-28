@@ -1298,7 +1298,7 @@ async function startServer() {
   });
 
   // --- Authentication ---
-  app.post("/api/auth/register", (req, res) => {
+  const handleRegister = (req: express.Request, res: express.Response) => {
     const { username, email, password, name, displayName } = req.body;
 
     if (!username || typeof username !== "string" || username.trim().length < 3) {
@@ -1358,7 +1358,10 @@ async function startServer() {
       console.error("Registration failed while persisting user/session:", err);
       return res.status(500).json({ error: "Registration failed due to a server storage error. Please try again." });
     }
-  });
+  };
+
+  app.post("/api/auth/register", handleRegister);
+  app.post("/api/accounts/signup", handleRegister);
 
   app.post("/api/auth/login", (req, res) => {
     const rawCandidates = [

@@ -99,8 +99,9 @@ async function parseResponseJson<T>(res: Response, fallbackError: string): Promi
 
   const prefix = formatFallbackPrefix(fallbackError);
   if (!trimmed) {
+    const contentType = res.headers.get("content-type") || "no content-type";
     throw new EmptyServerResponseError(
-      `${prefix}: server returned an empty response (HTTP ${res.status}). Please refresh and try again.`
+      `${prefix}: server returned an empty response (HTTP ${res.status}, ${contentType}). Please refresh and try again.`
     );
   }
 
@@ -180,14 +181,17 @@ export async function loginUser(credentials: {
   }
 }
 
-async function postRegisterRequest(data: {
-  username: string;
-  email: string;
-  password: string;
-  name?: string;
-  displayName?: string;
-}): Promise<AuthResponse> {
-  const res = await fetch("/api/auth/register", {
+async function postRegisterToEndpoint(
+  endpoint: string,
+  data: {
+    username: string;
+    email: string;
+    password: string;
+    name?: string;
+    displayName?: string;
+  }
+): Promise<AuthResponse> {
+  const res = await fetch(endpoint, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -201,6 +205,23 @@ async function postRegisterRequest(data: {
     throw new Error("Registration succeeded with an incomplete server response.");
   }
   return body;
+}
+
+async function postRegisterRequest(data: {
+  username: string;
+  email: string;
+  password: string;
+  name?: string;
+  displayName?: string;
+}): Promise<AuthResponse> {
+  try {
+    return await postRegisterToEndpoint("/api/accounts/signup", data);
+  } catch (err) {
+    if (err instanceof EmptyServerResponseError) {
+      return await postRegisterToEndpoint("/api/auth/register", data);
+    }
+    throw err;
+  }
 }
 
 export async function registerUser(data: {
