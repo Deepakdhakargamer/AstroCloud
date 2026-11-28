@@ -178,18 +178,31 @@ async function startServer() {
   initDatabase();
 
   const app = express();
-  const PORT = 3000;
+  const PORT = process.env.NODE_ENV === "production" ? Number(process.env.PORT) || 3000 : 3000;
   app.set("etag", false);
 
   app.use(express.json({ limit: "50mb" }));
+  app.use(express.text({ type: ["text/plain"], limit: "50mb" }));
   app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
   app.use("/api", (req, res, next) => {
     setNoCacheHeaders(res);
-    if (req.body === undefined || req.body === null || typeof req.body !== "object" || Array.isArray(req.body)) {
+    if (typeof req.body === "string") {
+      try {
+        const parsed = JSON.parse(req.body);
+        req.body = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      } catch {
+        req.body = {};
+      }
+    } else if (req.body === undefined || req.body === null || typeof req.body !== "object" || Array.isArray(req.body)) {
       req.body = {};
     }
     next();
+  });
+
+  app.get("/api/health", (_req, res) => {
+    setNoCacheHeaders(res);
+    res.json({ ok: true });
   });
 
   // --- Categories ---
@@ -1332,13 +1345,18 @@ async function startServer() {
       updatedAt: now.toISOString(),
     };
 
-    createUser(newUser);
-    const session = createSession(newUser.id);
-
-    res.status(201).json({
-      user: toSafeUser(newUser),
-      token: session.token,
-    });
+    try {
+      createUser(newUser);
+      const session = createSession(newUser.id);
+      setNoCacheHeaders(res);
+      return res.status(201).json({
+        user: toSafeUser(newUser),
+        token: session.token,
+      });
+    } catch (err) {
+      console.error("Registration failed while persisting user/session:", err);
+      return res.status(500).json({ error: "Registration failed due to a server storage error. Please try again." });
+    }
   });
 
   app.post("/api/auth/login", (req, res) => {
@@ -1393,11 +1411,17 @@ async function startServer() {
       });
     }
 
-    const session = createSession(user.id);
-    res.json({
-      user: toSafeUser(user),
-      token: session.token,
-    });
+    try {
+      const session = createSession(user.id);
+      setNoCacheHeaders(res);
+      return res.json({
+        user: toSafeUser(user),
+        token: session.token,
+      });
+    } catch (err) {
+      console.error("Login failed while creating session:", err);
+      return res.status(500).json({ error: "Sign in failed due to a server session error. Please try again." });
+    }
   });
 
   app.get("/api/auth/me", (req, res) => {

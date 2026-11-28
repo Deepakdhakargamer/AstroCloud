@@ -47,6 +47,10 @@ function getAuthHeaders(extraHeaders: Record<string, string> = {}): Record<strin
   return headers;
 }
 
+function formatFallbackPrefix(fallbackError: string): string {
+  return fallbackError.replace(/[.:\s]+$/g, "") || "Request failed";
+}
+
 function extractApiErrorMessage(parsed: unknown, fallbackError: string, status: number): string {
   if (parsed && typeof parsed === "object") {
     const record = parsed as Record<string, unknown>;
@@ -58,6 +62,13 @@ function extractApiErrorMessage(parsed: unknown, fallbackError: string, status: 
     }
   }
   return `${fallbackError} (HTTP ${status})`;
+}
+
+class EmptyServerResponseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EmptyServerResponseError";
+  }
 }
 
 async function parseResponseJson<T>(res: Response, fallbackError: string): Promise<T> {
@@ -86,12 +97,15 @@ async function parseResponseJson<T>(res: Response, fallbackError: string): Promi
     return undefined as T;
   }
 
+  const prefix = formatFallbackPrefix(fallbackError);
   if (!trimmed) {
-    throw new Error(`${fallbackError}: server returned an empty response.`);
+    throw new EmptyServerResponseError(
+      `${prefix}: server returned an empty response. Please try again.`
+    );
   }
 
   if (parsed === null) {
-    throw new Error(`${fallbackError}: server returned an invalid response.`);
+    throw new Error(`${prefix}: server returned an invalid response.`);
   }
 
   return parsed as T;
@@ -117,7 +131,7 @@ async function ensureOkVoid(res: Response, fallbackError: string): Promise<void>
   throw new Error(extractApiErrorMessage(parsed, fallbackError, res.status));
 }
 
-export async function loginUser(credentials: {
+async function postLoginRequest(credentials: {
   email?: string;
   username?: string;
   identifier?: string;
@@ -126,7 +140,10 @@ export async function loginUser(credentials: {
   const cleanId = (credentials.identifier || credentials.username || credentials.email || "").trim();
   const res = await fetch("/api/auth/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+    },
     cache: "no-store",
     body: JSON.stringify({
       identifier: cleanId,
@@ -139,8 +156,51 @@ export async function loginUser(credentials: {
   if (!data?.token || !data?.user) {
     throw new Error("Sign in succeeded with an incomplete server response.");
   }
-  setAuthToken(data.token);
   return data;
+}
+
+export async function loginUser(credentials: {
+  email?: string;
+  username?: string;
+  identifier?: string;
+  password: string;
+}): Promise<AuthResponse> {
+  try {
+    const data = await postLoginRequest(credentials);
+    setAuthToken(data.token);
+    return data;
+  } catch (err) {
+    if (err instanceof EmptyServerResponseError) {
+      await new Promise((r) => setTimeout(r, 300));
+      const retryData = await postLoginRequest(credentials);
+      setAuthToken(retryData.token);
+      return retryData;
+    }
+    throw err;
+  }
+}
+
+async function postRegisterRequest(data: {
+  username: string;
+  email: string;
+  password: string;
+  name?: string;
+  displayName?: string;
+}): Promise<AuthResponse> {
+  const res = await fetch("/api/auth/register", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+    },
+    cache: "no-store",
+    body: JSON.stringify(data),
+  });
+  const body = await parseResponseJson<AuthResponse>(res, "Registration failed");
+  if (!body?.token || !body?.user) {
+    throw new Error("Registration succeeded with an incomplete server response.");
+  }
+  return body;
 }
 
 export async function registerUser(data: {
@@ -150,18 +210,32 @@ export async function registerUser(data: {
   name?: string;
   displayName?: string;
 }): Promise<AuthResponse> {
-  const res = await fetch("/api/auth/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    cache: "no-store",
-    body: JSON.stringify(data),
-  });
-  const body = await parseResponseJson<AuthResponse>(res, "Registration failed.");
-  if (!body?.token || !body?.user) {
-    throw new Error("Registration succeeded with an incomplete server response.");
+  try {
+    const body = await postRegisterRequest(data);
+    setAuthToken(body.token);
+    return body;
+  } catch (err) {
+    if (err instanceof EmptyServerResponseError) {
+      await new Promise((r) => setTimeout(r, 300));
+      // If the initial request succeeded on the server before a proxy dropped the body, log in directly
+      try {
+        const loggedIn = await postLoginRequest({
+          identifier: data.email || data.username,
+          email: data.email,
+          username: data.username,
+          password: data.password,
+        });
+        setAuthToken(loggedIn.token);
+        return loggedIn;
+      } catch {
+        // Otherwise retry registration once
+        const retryBody = await postRegisterRequest(data);
+        setAuthToken(retryBody.token);
+        return retryBody;
+      }
+    }
+    throw err;
   }
-  setAuthToken(body.token);
-  return body;
 }
 
 export async function fetchCurrentUser(): Promise<AuthUser> {
