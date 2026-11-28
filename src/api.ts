@@ -284,9 +284,44 @@ export async function logoutUser(): Promise<void> {
   }
 }
 
+async function fetchPublicJson<T>(url: string, fallbackError: string): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const separator = url.includes("?") ? "&" : "?";
+      const targetUrl = attempt === 0 ? url : `${url}${separator}_r=${Date.now()}`;
+      const res = await fetch(targetUrl, {
+        cache: "no-store",
+        headers: {
+          "Accept": "application/json",
+          "Cache-Control": "no-cache, no-store, must-revalidate",
+        },
+      });
+      const contentType = (res.headers.get("content-type") || "").toLowerCase();
+      const isTransientGateway =
+        res.status === 404 || res.status === 502 || res.status === 503 || res.status === 504;
+      const isWarmupHtml = contentType.includes("text/html");
+
+      if ((isTransientGateway || isWarmupHtml) && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        continue;
+      }
+
+      return await parseResponseJson<T>(res, fallbackError);
+    } catch (err) {
+      lastError = err;
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(fallbackError);
+}
+
 export async function fetchCategories(): Promise<Category[]> {
-  const res = await fetch("/api/categories", { cache: "no-store" });
-  return parseResponseJson<Category[]>(res, "Failed to fetch categories");
+  return fetchPublicJson<Category[]>("/api/categories", "Failed to fetch categories");
 }
 
 export async function createCategory(data: Partial<Category>): Promise<Category> {
@@ -316,8 +351,7 @@ export async function deleteCategory(id: string): Promise<void> {
 }
 
 export async function fetchPlans(): Promise<Plan[]> {
-  const res = await fetch("/api/plans", { cache: "no-store" });
-  return parseResponseJson<Plan[]>(res, "Failed to fetch plans");
+  return fetchPublicJson<Plan[]>("/api/plans", "Failed to fetch plans");
 }
 
 export async function createPlan(data: Partial<Plan>): Promise<Plan> {
@@ -347,8 +381,7 @@ export async function deletePlan(id: string): Promise<void> {
 }
 
 export async function fetchTeam(): Promise<TeamMember[]> {
-  const res = await fetch("/api/team", { cache: "no-store" });
-  return parseResponseJson<TeamMember[]>(res, "Failed to fetch team");
+  return fetchPublicJson<TeamMember[]>("/api/team", "Failed to fetch team");
 }
 
 export async function createTeamMember(data: Partial<TeamMember>): Promise<TeamMember> {
@@ -547,8 +580,7 @@ export async function updateTicketStatus(
 
 // Payment Settings API
 export async function fetchPaymentSettings(): Promise<PaymentSettings> {
-  const res = await fetch("/api/payment-settings", { cache: "no-store" });
-  return parseResponseJson<PaymentSettings>(res, "Failed to fetch payment settings");
+  return fetchPublicJson<PaymentSettings>("/api/payment-settings", "Failed to fetch payment settings");
 }
 
 export async function updatePaymentSettings(data: Partial<PaymentSettings>): Promise<PaymentSettings> {

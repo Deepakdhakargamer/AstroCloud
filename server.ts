@@ -1568,7 +1568,16 @@ async function startServer() {
 
   // --- Vite Middleware / Static Serving ---
   if (process.env.NODE_ENV !== "production") {
-    app.use((req, res, next) => {
+    let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
+    const vitePromise = createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    }).then((vite) => {
+      viteServer = vite;
+      return vite;
+    });
+
+    app.use(async (req, res, next) => {
       if (
         req.method === "GET" &&
         (req.path === "/" || req.headers.accept?.includes("text/html") || req.path.startsWith("/src/"))
@@ -1582,13 +1591,13 @@ async function startServer() {
         }) as typeof res.setHeader;
         setNoCacheHeaders(res);
       }
-      next();
+      try {
+        const vite = viteServer ?? (await vitePromise);
+        return vite.middlewares(req, res, next);
+      } catch (err) {
+        return next(err);
+      }
     });
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(
