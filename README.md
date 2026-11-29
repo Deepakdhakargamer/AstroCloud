@@ -23,23 +23,35 @@ The website includes hosting plans, account management, and an administration in
 
 ## Tech Stack
 
-- React
-- Vite
-- JavaScript
-- CSS / Tailwind CSS
-- Backend and database integration
+- React & TypeScript
+- Vite & Tailwind CSS v4
+- Express.js API Server
+- SQLite (`node:sqlite`)
 
 ## Getting Started
 
-Follow these steps to run the project locally.
+Follow these steps to run the project locally or on an Ubuntu/Debian (`x86_64`) VPS.
 
 ### Prerequisites
 
 Make sure you have the following installed:
 
-- Node.js
-- npm
-- Git
+- **Node.js `22.5` or newer** (Node `22` LTS recommended; required for built-in `node:sqlite`)
+- **npm**
+- **Git**
+
+Check your Node.js version first:
+
+```bash
+node -v
+```
+
+If your Ubuntu/Debian VPS has an older Node version installed, upgrade to Node 22 LTS:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+```
 
 ### Installation
 
@@ -55,45 +67,77 @@ Make sure you have the following installed:
    cd AstroCloude
    ```
 
-3. Install dependencies:
+3. Install dependencies cleanly (including Linux optional native packages):
 
    ```bash
-   npm install
+   rm -rf node_modules package-lock.json
+   npm install --include=optional
    ```
 
-4. Start the development server:
+4. Configure environment variables:
 
    ```bash
-   npm run dev
+   cp .env.example .env
    ```
 
-5. Open the local URL displayed in your terminal.
+   Edit `.env` to set your preferred `ADMIN_USERNAME`, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD`.
+
+5. Start the full-stack server:
+
+   - **Development mode** (Express API + Vite on port `3000`):
+
+     ```bash
+     npm run dev
+     ```
+
+   - **Production mode** (build frontend & server bundle, then start):
+
+     ```bash
+     npm run build
+     npm start
+     ```
+
+### Troubleshooting: `Cannot find native binding` (`@tailwindcss/oxide`)
+
+If `npm run dev` or `npm run build` fails with `Error: Cannot find native binding` from `@tailwindcss/oxide` (due to npm's optional-dependencies bug or a lockfile generated on another OS), run:
+
+```bash
+rm -rf node_modules package-lock.json
+npm cache clean --force
+npm install --include=optional
+```
+
+If your VPS npm config skips optional dependencies globally, explicitly install the Linux x64 native bindings as well:
+
+```bash
+npm install --no-save @tailwindcss/oxide-linux-x64-gnu lightningcss-linux-x64-gnu
+```
 
 ## Configuration
 
-If the project requires environment variables, create a `.env` file in the project root.
+Copy `.env.example` to `.env` in the project root and update values as needed for your deployment.
 
-Add the environment variables required by your backend, database, and deployment configuration.
-
-Never commit passwords, API keys, database credentials, or other secrets to GitHub.
+Never commit `.env` files, passwords, API keys, or local `data/` SQLite database files to GitHub.
 
 ## Project Structure
 
 ```text
 AstroCloude/
+├── db/
 ├── public/
 ├── src/
 │   ├── components/
+│   ├── context/
 │   ├── pages/
-│   ├── assets/
-│   └── App.jsx
+│   └── App.tsx
+├── .env.example
+├── index.html
 ├── package.json
-├── vite.config.js
+├── server.ts
+├── vite.config.ts
 ├── README.md
 └── LICENSE
 ```
-
-The exact structure may vary depending on the project version.
 
 ## Contributing
 
