@@ -64,7 +64,7 @@ sudo apt-get install -y nodejs
 2. Navigate to the project directory:
 
    ```bash
-   cd AstroCloude
+   cd AstroCloud
    ```
 
 3. Install dependencies cleanly (including Linux optional native packages):
