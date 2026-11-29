@@ -151,7 +151,7 @@ When serving behind a custom domain (for example via Cloudflare + Nginx):
    }
    ```
 
-3. `vite.config.ts` already sets `allowedHosts: true` for development mode, and running `npm run build && npm start` runs Express directly in production without Vite dev restrictions.
+3. `vite.config.js` already sets `allowedHosts: true` for development mode, and running `npm run build && npm start` runs Express directly in production without Vite dev restrictions.
 
 ### Troubleshooting
 
@@ -175,7 +175,7 @@ When serving behind a custom domain (for example via Cloudflare + Nginx):
   ```
 
 - **`Blocked request. This host (...) is not allowed.`**:
-  Pull the latest `vite.config.ts` (`allowedHosts: true` under `server`) or run production mode (`npm run build && npm start`).
+  Pull the latest `vite.config.js` (`allowedHosts: true` under `server`) or run production mode (`npm run build && npm start`).
 
 ## Configuration
 
@@ -198,7 +198,7 @@ AstroCloud/
 ├── index.html
 ├── package.json
 ├── server.ts
-├── vite.config.ts
+├── vite.config.js
 ├── README.md
 └── LICENSE
 ```
