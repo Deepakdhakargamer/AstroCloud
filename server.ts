@@ -1570,7 +1570,7 @@ async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
     const vitePromise = createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, allowedHosts: true },
       appType: "spa",
     }).then((vite) => {
       viteServer = vite;
