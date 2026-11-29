@@ -32,6 +32,25 @@ The website includes hosting plans, account management, and an administration in
 
 Follow these steps to run the project locally or on an Ubuntu/Debian (`x86_64`) VPS.
 
+### Quick VPS Setup (Copy & Paste)
+
+On a fresh Ubuntu/Debian VPS (run as `root` or with `sudo`):
+
+```bash
+apt-get update && apt-get install -y curl ca-certificates gnupg git
+curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+apt-get install -y nodejs
+hash -r
+node -v
+
+git clone https://github.com/Deepakdhakargamer/AstroCloud.git
+cd AstroCloud
+NODE_ENV=development npm install --include=dev --include=optional
+cp .env.example .env
+npm run build
+npm start
+```
+
 ### Prerequisites
 
 Make sure you have the following installed:
@@ -46,14 +65,26 @@ Check your Node.js version first:
 node -v
 ```
 
-If your Ubuntu/Debian VPS has an older Node version installed, upgrade to Node 22 LTS:
+If your Ubuntu/Debian VPS has an older Node version (e.g., `v18.x`), upgrade to Node 22 LTS:
 
 ```bash
+apt-get update && apt-get install -y curl ca-certificates gnupg
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs
+hash -r
+node -v
 ```
 
-### Installation
+If `node -v` still shows `v18.x` after upgrading, remove Ubuntu's older `nodejs` package and reinstall:
+
+```bash
+sudo apt-get remove -y libnode-dev nodejs
+sudo apt-get install -y nodejs
+hash -r
+node -v
+```
+
+### Step-by-Step Installation
 
 1. Clone the repository:
 
@@ -67,11 +98,11 @@ sudo apt-get install -y nodejs
    cd AstroCloud
    ```
 
-3. Install dependencies cleanly (including Linux optional native packages):
+3. Install all dependencies cleanly (ensuring `devDependencies` like `vite` / `tsx` and Linux optional native packages are included even if `NODE_ENV=production` is set):
 
    ```bash
    rm -rf node_modules package-lock.json
-   npm install --include=optional
+   NODE_ENV=development npm install --include=dev --include=optional
    ```
 
 4. Configure environment variables:
@@ -90,28 +121,61 @@ sudo apt-get install -y nodejs
      npm run dev
      ```
 
-   - **Production mode** (build frontend & server bundle, then start):
+   - **Production mode** (recommended for live VPS hosting):
 
      ```bash
      npm run build
      npm start
      ```
 
-### Troubleshooting: `Cannot find native binding` (`@tailwindcss/oxide`)
+### Custom Domain & Reverse Proxy (Nginx / Cloudflare)
 
-If `npm run dev` or `npm run build` fails with `Error: Cannot find native binding` from `@tailwindcss/oxide` (due to npm's optional-dependencies bug or a lockfile generated on another OS), run:
+When serving behind a custom domain (for example via Cloudflare + Nginx):
 
-```bash
-rm -rf node_modules package-lock.json
-npm cache clean --force
-npm install --include=optional
-```
+1. Point your domain's DNS **`A` record** (and `www` `A` or `CNAME` record if used) to your VPS public IPv4 address.
+2. Add an Nginx site configuration proxying to `http://127.0.0.1:3000`:
 
-If your VPS npm config skips optional dependencies globally, explicitly install the Linux x64 native bindings as well:
+   ```nginx
+   server {
+       listen 80;
+       server_name yourdomain.com www.yourdomain.com;
 
-```bash
-npm install --no-save @tailwindcss/oxide-linux-x64-gnu lightningcss-linux-x64-gnu
-```
+       location / {
+           proxy_pass http://127.0.0.1:3000;
+           proxy_http_version 1.1;
+           proxy_set_header Host $host;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+       }
+   }
+   ```
+
+3. `vite.config.ts` already sets `allowedHosts: true` for development mode, and running `npm run build && npm start` runs Express directly in production without Vite dev restrictions.
+
+### Troubleshooting
+
+- **`ERR_UNKNOWN_BUILTIN_MODULE: No such built-in module: node:sqlite`**:
+  Your server is running Node `< 22.5`. Upgrade to Node 22 LTS using the commands under **Prerequisites** above.
+- **`sh: 1: vite: not found` or `tsx: not found`**:
+  `NODE_ENV=production` skipped `devDependencies`. Reinstall with `NODE_ENV=development npm install --include=dev --include=optional`.
+- **`Error: Cannot find native binding` (`@tailwindcss/oxide`)**:
+  Clean and reinstall optional Linux bindings:
+
+  ```bash
+  rm -rf node_modules package-lock.json
+  npm cache clean --force
+  NODE_ENV=development npm install --include=dev --include=optional
+  ```
+
+  If your VPS npm config skips optional dependencies globally, run:
+
+  ```bash
+  npm install --no-save @tailwindcss/oxide-linux-x64-gnu lightningcss-linux-x64-gnu
+  ```
+
+- **`Blocked request. This host (...) is not allowed.`**:
+  Pull the latest `vite.config.ts` (`allowedHosts: true` under `server`) or run production mode (`npm run build && npm start`).
 
 ## Configuration
 
@@ -122,7 +186,7 @@ Never commit `.env` files, passwords, API keys, or local `data/` SQLite database
 ## Project Structure
 
 ```text
-AstroCloude/
+AstroCloud/
 ├── db/
 ├── public/
 ├── src/
