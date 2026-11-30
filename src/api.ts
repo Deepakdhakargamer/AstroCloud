@@ -18,6 +18,8 @@ import {
   UserRole,
 } from "./types";
 
+export const SESSION_EXPIRED_EVENT = "astro:session-expired";
+
 export function getAuthToken(): string | null {
   try {
     return localStorage.getItem("auth_token");
@@ -90,6 +92,18 @@ async function parseResponseJson<T>(res: Response, fallbackError: string): Promi
   }
 
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      getAuthToken() &&
+      !res.url.includes("/api/auth/login") &&
+      !res.url.includes("/api/auth/register") &&
+      !res.url.includes("/api/accounts/signup")
+    ) {
+      setAuthToken(null);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+      }
+    }
     throw new Error(extractApiErrorMessage(parsed, fallbackError, res.status));
   }
 
@@ -246,7 +260,7 @@ export async function registerUser(data: {
   }
 }
 
-export async function fetchCurrentUser(): Promise<AuthUser> {
+export async function fetchCurrentSession(): Promise<{ user: AuthUser; expiresAt?: string }> {
   const token = getAuthToken();
   if (!token) throw new Error("No token stored");
   const res = await fetch(`/api/auth/me?_t=${Date.now()}`, {
@@ -257,17 +271,25 @@ export async function fetchCurrentUser(): Promise<AuthUser> {
     cache: "no-store",
   });
   try {
-    const data = await parseResponseJson<{ user: AuthUser }>(res, "Failed to authenticate session");
+    const data = await parseResponseJson<{ user: AuthUser; expiresAt?: string }>(
+      res,
+      "Failed to authenticate session"
+    );
     if (!data?.user) {
       throw new Error("Invalid session payload");
     }
-    return data.user;
+    return { user: data.user, expiresAt: data.expiresAt };
   } catch (err) {
     if (!res.ok) {
       setAuthToken(null);
     }
     throw err;
   }
+}
+
+export async function fetchCurrentUser(): Promise<AuthUser> {
+  const session = await fetchCurrentSession();
+  return session.user;
 }
 
 export async function logoutUser(): Promise<void> {

@@ -4,13 +4,10 @@ import { Category, Plan } from "../types";
 import { fetchPlans, fetchCategories } from "../api";
 import PublicHeader from "../components/PublicHeader";
 import PublicFooter from "../components/PublicFooter";
+import PlanCard from "../components/PlanCard";
+import { getCategoryVisualTheme } from "../utils/categoryVisuals";
 import {
   ArrowLeft,
-  ArrowRight,
-  Cpu,
-  MemoryStick,
-  Database,
-  Activity,
   Server,
 } from "lucide-react";
 
@@ -22,6 +19,12 @@ export default function CategoryPlans() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [bgFailed, setBgFailed] = useState(false);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    setBgFailed(false);
+  }, [categoryId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -47,6 +50,15 @@ export default function CategoryPlans() {
 
   const category = categories.find((c) => c.id === categoryId);
   const filteredPlans = category ? plans.filter((p) => p.categoryId === category.id) : [];
+  const theme = category ? getCategoryVisualTheme(category.name) : null;
+  const CategoryIcon = theme?.icon || Server;
+  const bannerSrc =
+    category && (category.imageUrl && !bgFailed ? category.imageUrl : theme?.defaultBanner);
+
+  const descLines = (category?.description || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
 
   return (
     <div className="min-h-screen bg-[#070A11] text-slate-100 flex flex-col">
@@ -63,39 +75,122 @@ export default function CategoryPlans() {
             Back to Home
           </Link>
 
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-slate-800/80 pb-6">
-            <div className="space-y-2 max-w-2xl">
-              <h1 className="text-3xl sm:text-4xl font-display font-bold text-slate-100 tracking-tight [text-wrap:balance]">
-                {loading ? "Loading Plans..." : category ? `${category.name} Compute Plans` : "Compute Plans"}
-              </h1>
-              {category && (
-                <p className="text-sm sm:text-base text-slate-400 leading-relaxed">
-                  {category.description}
-                </p>
-              )}
-            </div>
-
-            {categories.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-[#0B101B] border border-slate-800">
-                {categories.map((cat) => {
-                  const isActive = cat.id === categoryId;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => navigate(`/plans/${cat.id}`)}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                        isActive
-                          ? "bg-indigo-600 text-white"
-                          : "text-slate-400 hover:text-slate-100 hover:bg-[#151F32]"
+          <div className="rounded-2xl overflow-hidden border border-slate-800 bg-[#0F1624]">
+            {category && bannerSrc && (
+              <div className="relative h-44 sm:h-52 w-full overflow-hidden border-b border-slate-800/80">
+                <img
+                  src={bannerSrc}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  onError={() => {
+                    if (category.imageUrl && !bgFailed) {
+                      setBgFailed(true);
+                    }
+                  }}
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-t from-[#0F1624] via-[#070A11]/60 to-[#070A11]/35 pointer-events-none"
+                />
+                <div className="relative z-10 h-full p-6 sm:p-8 flex items-end justify-between gap-4">
+                  <div className="flex items-center gap-4 min-w-0">
+                    <div
+                      className={`w-12 h-12 rounded-xl flex items-center justify-center border backdrop-blur-xs shrink-0 ${
+                        theme?.iconBoxClass || "bg-indigo-500/20 border-indigo-400/50 text-indigo-300"
                       }`}
                     >
-                      {cat.name}
-                    </button>
-                  );
-                })}
+                      <CategoryIcon className="w-6 h-6" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className={`text-xs font-medium tracking-wide ${theme?.accentTextClass || "text-indigo-300"}`}>
+                        {theme?.subtitle || "Cloud Infrastructure"}
+                      </p>
+                      <h1 className="text-3xl sm:text-4xl font-display font-bold text-slate-100 tracking-tight truncate">
+                        {category.name} Compute Plans
+                      </h1>
+                    </div>
+                  </div>
+                  <span className="hidden sm:inline-flex text-xs font-mono tabular-nums text-slate-200 bg-[#070A11]/75 border border-slate-700/70 px-3 py-1.5 rounded-lg backdrop-blur-xs shrink-0">
+                    {filteredPlans.length} {filteredPlans.length === 1 ? "plan" : "plans"}
+                  </span>
+                </div>
               </div>
             )}
+
+            <div className="relative p-6 sm:p-8 bg-gradient-to-b from-[#0C1220] to-[#080C16] flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              {theme && (
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 ${theme.glowGradientClass}`}
+                />
+              )}
+
+              <div className="relative z-10 space-y-2.5 max-w-2xl">
+                {!category && (
+                  <h1 className="text-3xl sm:text-4xl font-display font-bold text-slate-100 tracking-tight">
+                    {loading ? "Loading Plans..." : "Compute Plans"}
+                  </h1>
+                )}
+
+                {descLines.length <= 1 ? (
+                  descLines[0] && (
+                    <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+                      {descLines[0]}
+                    </p>
+                  )
+                ) : (
+                  <div className="flex flex-wrap gap-x-6 gap-y-2">
+                    {descLines.map((rawLine, idx) => {
+                      const cleanLine = rawLine.replace(/^[-•*]\s+/, "");
+                      const colonIndex = cleanLine.indexOf(":");
+                      const hasKeyValue =
+                        colonIndex > 0 &&
+                        colonIndex <= 20 &&
+                        colonIndex < cleanLine.length - 1;
+                      if (hasKeyValue) {
+                        const label = cleanLine.slice(0, colonIndex).trim();
+                        const value = cleanLine.slice(colonIndex + 1).trim();
+                        return (
+                          <div key={idx} className="text-xs sm:text-sm flex items-baseline gap-2">
+                            <span className="text-slate-400">{label}:</span>
+                            <span className="text-slate-100 font-medium">{value}</span>
+                          </div>
+                        );
+                      }
+                      return (
+                        <p key={idx} className="text-xs sm:text-sm text-slate-200">
+                          {cleanLine}
+                        </p>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {categories.length > 0 && (
+                <div className="relative z-10 flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-[#0B101B] border border-slate-800 shrink-0">
+                  {categories.map((cat) => {
+                    const isActive = cat.id === categoryId;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => navigate(`/plans/${cat.id}`)}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                          isActive
+                            ? "bg-indigo-600 text-white"
+                            : "text-slate-400 hover:text-slate-100 hover:bg-[#151F32]"
+                        }`}
+                      >
+                        {cat.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -137,7 +232,7 @@ export default function CategoryPlans() {
         ) : (
           <>
             <div
-              className={`grid grid-cols-1 gap-6 ${
+              className={`grid grid-cols-1 gap-6 items-stretch ${
                 filteredPlans.length === 1
                   ? "md:grid-cols-1 max-w-md mx-auto"
                   : filteredPlans.length === 2
@@ -145,94 +240,20 @@ export default function CategoryPlans() {
                   : "md:grid-cols-3"
               }`}
             >
-              {filteredPlans.map((plan, index) => {
-                const isRecommended = filteredPlans.length >= 3 && index === 1;
-                return (
-                  <div
-                    key={plan.id}
-                    className={`rounded-xl bg-[#0F1624] border flex flex-col justify-between overflow-hidden transition-colors ${
-                      isRecommended
-                        ? "border-indigo-500/70"
-                        : "border-slate-800 hover:border-slate-700"
-                    }`}
-                  >
-                    {isRecommended && (
-                      <div className="px-6 py-1.5 bg-indigo-600/15 border-b border-indigo-500/25 text-xs font-semibold text-indigo-300 text-center">
-                        Most Popular Configuration
-                      </div>
-                    )}
-
-                    <div className="p-6 flex-1 flex flex-col justify-between space-y-6">
-                      <div>
-                        <div className="pb-5 mb-5 border-b border-slate-800/80 flex items-start justify-between gap-4">
-                          <div>
-                            <div className="text-xs text-slate-400 mb-1">
-                              {category?.name || "Compute"} · Monthly
-                            </div>
-                            <h3 className="text-xl font-display font-bold text-slate-100">
-                              {plan.name}
-                            </h3>
-                          </div>
-                          <div className="text-right">
-                            <div className="text-2xl font-display font-bold text-slate-100 font-mono tabular-nums">
-                              ₹{plan.price.toLocaleString("en-IN")}
-                            </div>
-                            <div className="text-xs text-slate-500">/month</div>
-                          </div>
-                        </div>
-
-                        <dl className="space-y-3.5 text-sm">
-                          <div className="flex items-center justify-between pb-3 border-b border-slate-800/50">
-                            <dt className="flex items-center gap-2.5 text-slate-400">
-                              <Cpu className="w-4 h-4 text-slate-500" />
-                              vCPU Cores
-                            </dt>
-                            <dd className="font-mono tabular-nums font-medium text-slate-100">{plan.cpu}</dd>
-                          </div>
-                          <div className="flex items-center justify-between pb-3 border-b border-slate-800/50">
-                            <dt className="flex items-center gap-2.5 text-slate-400">
-                              <MemoryStick className="w-4 h-4 text-slate-500" />
-                              Memory
-                            </dt>
-                            <dd className="font-mono tabular-nums font-medium text-slate-100">{plan.ram}</dd>
-                          </div>
-                          <div className="flex items-center justify-between pb-3 border-b border-slate-800/50">
-                            <dt className="flex items-center gap-2.5 text-slate-400">
-                              <Database className="w-4 h-4 text-slate-500" />
-                              NVMe Storage
-                            </dt>
-                            <dd className="font-mono tabular-nums font-medium text-slate-100">{plan.storage}</dd>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <dt className="flex items-center gap-2.5 text-slate-400">
-                              <Activity className="w-4 h-4 text-slate-500" />
-                              Bandwidth
-                            </dt>
-                            <dd className="font-mono tabular-nums font-medium text-slate-100">{plan.bandwidth}</dd>
-                          </div>
-                        </dl>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/checkout/${plan.id}`)}
-                        className={`w-full py-3 px-4 rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
-                          isRecommended
-                            ? "bg-indigo-600 hover:bg-indigo-500 text-white"
-                            : "bg-[#151F32] hover:bg-indigo-600 text-slate-100 border border-slate-700/80 hover:border-indigo-500"
-                        }`}
-                      >
-                        Deploy Now
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+              {filteredPlans.map((plan, index) => (
+                <PlanCard
+                  key={plan.id}
+                  plan={plan}
+                  categoryName={category?.name}
+                  isFeatured={filteredPlans.length >= 3 && index === 1}
+                  onSelect={(id) => navigate(`/checkout/${id}`)}
+                />
+              ))}
             </div>
 
-            {/* Specification Comparison Table */}
-            {filteredPlans.length >= 2 && (
+            {/* Specification Comparison Table (shown when specs exist) */}
+            {filteredPlans.length >= 2 &&
+              filteredPlans.some((p) => p.cpu || p.ram || p.storage || p.bandwidth) && (
               <div className="pt-4 space-y-4">
                 <h2 className="text-xl font-display font-bold text-slate-100">
                   Specification Comparison
@@ -255,10 +276,10 @@ export default function CategoryPlans() {
                         {filteredPlans.map((plan) => (
                           <tr key={plan.id} className="hover:bg-[#151F32]/50 transition-colors">
                             <td className="py-3.5 px-5 font-semibold text-slate-100">{plan.name}</td>
-                            <td className="py-3.5 px-5 font-mono tabular-nums text-slate-300">{plan.cpu}</td>
-                            <td className="py-3.5 px-5 font-mono tabular-nums text-slate-300">{plan.ram}</td>
-                            <td className="py-3.5 px-5 font-mono tabular-nums text-slate-300">{plan.storage}</td>
-                            <td className="py-3.5 px-5 font-mono tabular-nums text-slate-300">{plan.bandwidth}</td>
+                            <td className="py-3.5 px-5 font-mono tabular-nums text-slate-300">{plan.cpu || "—"}</td>
+                            <td className="py-3.5 px-5 font-mono tabular-nums text-slate-300">{plan.ram || "—"}</td>
+                            <td className="py-3.5 px-5 font-mono tabular-nums text-slate-300">{plan.storage || "—"}</td>
+                            <td className="py-3.5 px-5 font-mono tabular-nums text-slate-300">{plan.bandwidth || "—"}</td>
                             <td className="py-3.5 px-5 font-mono tabular-nums font-semibold text-slate-100 text-right">
                               ₹{plan.price.toLocaleString("en-IN")}
                             </td>

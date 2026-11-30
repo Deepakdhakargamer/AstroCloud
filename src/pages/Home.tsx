@@ -6,24 +6,19 @@ import { useAuth } from "../context/AuthContext";
 import { motion } from "motion/react";
 import PublicHeader from "../components/PublicHeader";
 import PublicFooter from "../components/PublicFooter";
+import PlanCard from "../components/PlanCard";
+import { getCategoryVisualTheme } from "../utils/categoryVisuals";
 import heroObsidianImg from "../assets/images/hero_obsidian_datacenter_1795684173117.jpg";
 import avatarArchitectImg from "../assets/images/avatar_preset_architect_1795684173324.jpg";
 import avatarEngineerImg from "../assets/images/avatar_preset_engineer_1795684173477.jpg";
 import avatarSpecialistImg from "../assets/images/avatar_preset_specialist_1795684174108.jpg";
 import {
-  Cpu,
-  MemoryStick,
-  Database,
-  Activity,
-  Server,
   Globe,
   Shield,
   Zap,
   Clock,
   Headset,
   ArrowRight,
-  Gamepad2,
-  Cloud,
   CheckCircle2,
   MapPin,
 } from "lucide-react";
@@ -34,21 +29,6 @@ const TEAM_FALLBACK_AVATARS = [
   avatarEngineerImg,
   avatarSpecialistImg,
 ];
-
-const getCategoryIcon = (name: string) => {
-  switch (name.toLowerCase()) {
-    case "hvm":
-      return Cpu;
-    case "vps":
-      return Cloud;
-    case "vds":
-      return Zap;
-    case "minecraft":
-      return Gamepad2;
-    default:
-      return Server;
-  }
-};
 
 const GLOBAL_LOCATIONS = [
   { city: "Mumbai", country: "IN", region: "Asia Pacific" },
@@ -168,6 +148,152 @@ function RegionFlag({ country }: { country: string }) {
         </svg>
       );
   }
+}
+
+interface CategoryCardProps {
+  key?: string | number;
+  category: Category;
+  planCount: number;
+  startingPrice?: number;
+  onSelect: () => void;
+}
+
+function CategoryCard({ category, planCount, startingPrice, onSelect }: CategoryCardProps) {
+  const [customBgFailed, setCustomBgFailed] = useState(false);
+  const theme = getCategoryVisualTheme(category.name);
+  const Icon = theme.icon;
+
+  useEffect(() => {
+    setCustomBgFailed(false);
+  }, [category.imageUrl]);
+
+  const bannerSrc =
+    category.imageUrl && !customBgFailed ? category.imageUrl : theme.defaultBanner;
+  const rawDesc = (category.description || "Explore available server tiers in this category.").trim();
+  const descLines = rawDesc
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={`group text-left rounded-xl border border-slate-800 ${theme.hoverBorderClass} bg-[#0F1624] overflow-hidden transition-all duration-200 cursor-pointer flex flex-col h-full`}
+    >
+      {/* Category Embed with Background Image */}
+      <div className="relative w-full p-5 min-h-[160px] flex-none flex flex-col justify-between overflow-hidden">
+        <img
+          src={bannerSrc}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (category.imageUrl && !customBgFailed) {
+              setCustomBgFailed(true);
+            }
+          }}
+          className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none bg-gradient-to-t from-[#070A11] via-[#070A11]/65 to-[#070A11]/35"
+        />
+
+        <div className="relative z-10 flex flex-col justify-between gap-6 w-full flex-1">
+          <div className="flex items-start justify-between gap-3 w-full">
+            <div
+              className={`w-10 h-10 rounded-lg flex items-center justify-center border backdrop-blur-xs ${theme.iconBoxClass}`}
+            >
+              <Icon className="w-5 h-5" />
+            </div>
+            <span className="text-xs font-mono tabular-nums text-slate-200 bg-[#070A11]/70 border border-slate-700/70 px-2.5 py-1 rounded-md backdrop-blur-xs">
+              {planCount} {planCount === 1 ? "plan" : "plans"}
+            </span>
+          </div>
+
+          <div className="space-y-0.5">
+            <p className={`text-[11px] font-medium tracking-wide ${theme.accentTextClass}`}>
+              {theme.subtitle}
+            </p>
+            <h3 className="text-xl font-display font-bold text-slate-100 leading-tight drop-shadow-xs">
+              {category.name}
+            </h3>
+          </div>
+        </div>
+      </div>
+
+      {/* Category Description placed cleanly below the background image */}
+      <div className="relative w-full flex-1 flex flex-col justify-between gap-4 px-5 py-4 border-t border-slate-800/90 bg-gradient-to-b from-[#0C1220] to-[#080C16] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 ${theme.glowGradientClass}`}
+        />
+
+        <div className="relative z-10 space-y-2">
+          <div className="text-[11px] font-medium tracking-wide text-slate-400">
+            {descLines.length > 1 ? "Tier Highlights" : "Overview"}
+          </div>
+
+          {descLines.length <= 1 ? (
+            <p className="text-[13.5px] text-slate-200 leading-relaxed">
+              {descLines[0]}
+            </p>
+          ) : (
+            <ul className="divide-y divide-slate-800/60">
+              {descLines.map((rawLine, idx) => {
+                const cleanLine = rawLine.replace(/^[-•*]\s+/, "");
+                const colonIndex = cleanLine.indexOf(":");
+                const hasKeyValue =
+                  colonIndex > 0 &&
+                  colonIndex <= 20 &&
+                  colonIndex < cleanLine.length - 1;
+
+                if (hasKeyValue) {
+                  const label = cleanLine.slice(0, colonIndex).trim();
+                  const value = cleanLine.slice(colonIndex + 1).trim();
+                  return (
+                    <li
+                      key={idx}
+                      className="py-1.5 first:pt-0 last:pb-0 flex items-baseline justify-between gap-3 text-xs"
+                    >
+                      <span className="text-slate-400 shrink-0">{label}</span>
+                      <span className="text-slate-100 font-medium font-mono tabular-nums text-right">
+                        {value}
+                      </span>
+                    </li>
+                  );
+                }
+
+                return (
+                  <li
+                    key={idx}
+                    className="py-1.5 first:pt-0 last:pb-0 text-xs text-slate-200 leading-relaxed"
+                  >
+                    {cleanLine}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        <div className="relative z-10 pt-3 border-t border-slate-800/60 flex items-center justify-between gap-2 text-xs">
+          {typeof startingPrice === "number" ? (
+            <span className="font-mono tabular-nums text-slate-300">
+              From <strong className="text-slate-100 font-semibold">₹{startingPrice.toLocaleString("en-IN")}</strong>/mo
+            </span>
+          ) : (
+            <span className="text-slate-400">Explore tier</span>
+          )}
+          <span className={`inline-flex items-center gap-1.5 font-medium transition-colors ${theme.accentTextClass}`}>
+            View plans
+            <ArrowRight className={`w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 ${theme.arrowClass}`} />
+          </span>
+        </div>
+      </div>
+    </button>
+  );
 }
 
 export default function Home() {
@@ -351,7 +477,7 @@ export default function Home() {
                 Choose your server architecture
               </h2>
               <p className="text-sm sm:text-base text-slate-400">
-                Select a category below to preview configurations, or open the full category view to compare specifications side-by-side.
+                Click any category below to open its dedicated plans page, or browse featured configurations right here.
               </p>
             </div>
             {selectedCategory && (
@@ -382,47 +508,22 @@ export default function Home() {
           ) : (
             <>
               {/* Category Selector Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
                 {categories.map((cat) => {
-                  const isActive = selectedCategoryId === cat.id;
-                  const Icon = getCategoryIcon(cat.name);
-                  const planCount = plans.filter((p) => p.categoryId === cat.id).length;
+                  const catPlans = plans.filter((p) => p.categoryId === cat.id);
+                  const startingPrice =
+                    catPlans.length > 0
+                      ? Math.min(...catPlans.map((p) => p.price))
+                      : undefined;
 
                   return (
-                    <button
+                    <CategoryCard
                       key={cat.id}
-                      type="button"
-                      onClick={() => setSelectedCategoryId(cat.id)}
-                      className={`text-left p-5 rounded-xl border transition-colors cursor-pointer flex flex-col justify-between min-h-[172px] ${
-                        isActive
-                          ? "bg-[#151F32] border-indigo-500/70"
-                          : "bg-[#0F1624] border-slate-800 hover:border-slate-700"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-3 w-full mb-4">
-                        <div
-                          className={`w-10 h-10 rounded-lg flex items-center justify-center border ${
-                            isActive
-                              ? "bg-indigo-500/15 border-indigo-500/35 text-indigo-400"
-                              : "bg-[#0B101B] border-slate-800 text-slate-400"
-                          }`}
-                        >
-                          <Icon className="w-5 h-5" />
-                        </div>
-                        <span className="text-xs font-mono tabular-nums text-slate-400">
-                          {planCount} {planCount === 1 ? "plan" : "plans"}
-                        </span>
-                      </div>
-
-                      <div>
-                        <h3 className="text-lg font-display font-bold text-slate-100 mb-1">
-                          {cat.name}
-                        </h3>
-                        <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
-                          {cat.description}
-                        </p>
-                      </div>
-                    </button>
+                      category={cat}
+                      planCount={catPlans.length}
+                      startingPrice={startingPrice}
+                      onSelect={() => navigate(`/plans/${cat.id}`)}
+                    />
                   );
                 })}
               </div>
@@ -436,84 +537,16 @@ export default function Home() {
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {filteredPlans.map((plan, index) => {
-                      const isFeatured = filteredPlans.length >= 3 && index === 1;
-                      return (
-                        <div
-                          key={plan.id}
-                          className={`rounded-xl bg-[#0F1624] border flex flex-col justify-between p-6 transition-colors ${
-                            isFeatured
-                              ? "border-indigo-500/60"
-                              : "border-slate-800 hover:border-slate-700"
-                          }`}
-                        >
-                          <div>
-                            <div className="flex items-start justify-between gap-3 mb-5 pb-5 border-b border-slate-800/80">
-                              <div>
-                                <div className="text-xs text-slate-400 mb-1">
-                                  {selectedCategory?.name}
-                                  {isFeatured ? " · Recommended" : ""}
-                                </div>
-                                <h3 className="text-xl font-display font-bold text-slate-100">
-                                  {plan.name}
-                                </h3>
-                              </div>
-                              <div className="text-right">
-                                <div className="text-2xl font-display font-bold text-slate-100 font-mono tabular-nums">
-                                  ₹{plan.price.toLocaleString("en-IN")}
-                                </div>
-                                <div className="text-xs text-slate-500">per month</div>
-                              </div>
-                            </div>
-
-                            <dl className="space-y-3 text-sm mb-6">
-                              <div className="flex items-center justify-between">
-                                <dt className="flex items-center gap-2 text-slate-400">
-                                  <Cpu className="w-4 h-4 text-slate-500" />
-                                  vCPU
-                                </dt>
-                                <dd className="font-mono tabular-nums text-slate-200">{plan.cpu}</dd>
-                              </div>
-                              <div className="flex items-center justify-between">
-                                <dt className="flex items-center gap-2 text-slate-400">
-                                  <MemoryStick className="w-4 h-4 text-slate-500" />
-                                  Memory
-                                </dt>
-                                <dd className="font-mono tabular-nums text-slate-200">{plan.ram}</dd>
-                              </div>
-                              <div className="flex items-center justify-between">
-                                <dt className="flex items-center gap-2 text-slate-400">
-                                  <Database className="w-4 h-4 text-slate-500" />
-                                  Storage
-                                </dt>
-                                <dd className="font-mono tabular-nums text-slate-200">{plan.storage}</dd>
-                              </div>
-                              <div className="flex items-center justify-between">
-                                <dt className="flex items-center gap-2 text-slate-400">
-                                  <Activity className="w-4 h-4 text-slate-500" />
-                                  Transfer
-                                </dt>
-                                <dd className="font-mono tabular-nums text-slate-200">{plan.bandwidth}</dd>
-                              </div>
-                            </dl>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/checkout/${plan.id}`)}
-                            className={`w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
-                              isFeatured
-                                ? "bg-indigo-600 hover:bg-indigo-500 text-white"
-                                : "bg-[#151F32] hover:bg-indigo-600 text-slate-100 border border-slate-700/80 hover:border-indigo-500"
-                            }`}
-                          >
-                            Deploy Now
-                            <ArrowRight className="w-4 h-4" />
-                          </button>
-                        </div>
-                      );
-                    })}
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
+                    {filteredPlans.map((plan, index) => (
+                      <PlanCard
+                        key={plan.id}
+                        plan={plan}
+                        categoryName={selectedCategory?.name}
+                        isFeatured={filteredPlans.length >= 3 && index === 1}
+                        onSelect={(planId) => navigate(`/checkout/${planId}`)}
+                      />
+                    ))}
                   </div>
                 )}
               </div>

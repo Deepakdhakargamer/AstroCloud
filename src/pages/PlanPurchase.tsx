@@ -8,10 +8,6 @@ import PublicHeader from "../components/PublicHeader";
 import {
   ArrowLeft,
   Server,
-  Cpu,
-  MemoryStick,
-  Database,
-  Activity,
   Tag,
   QrCode,
   Upload,
@@ -367,14 +363,32 @@ export default function PlanPurchase() {
             {/* Step 1: Plan Summary */}
             <section className="bg-[#0F1624] border border-slate-800 rounded-xl p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-slate-800/80">
-                <div>
-                  <div className="text-xs font-medium text-indigo-400 mb-1">
-                    01. Instance Configuration · {category?.name || "Compute"}
+                <div className="flex items-start gap-3.5 min-w-0">
+                  {plan.logoUrl ? (
+                    <img
+                      src={plan.logoUrl}
+                      alt={`${plan.name} logo`}
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 rounded-lg object-cover border border-slate-700/80 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-lg bg-[#0B101B] border border-slate-800 flex items-center justify-center text-indigo-400 shrink-0">
+                      <Server className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-indigo-400 mb-1">
+                      01. Instance Configuration · {category?.name || "Compute"}
+                    </div>
+                    <h2 className="text-xl font-display font-bold text-slate-100">{plan.name}</h2>
+                    {plan.description1 ? (
+                      <p className="text-xs text-slate-400 mt-1">{plan.description1}</p>
+                    ) : (
+                      <p className="text-xs text-slate-400 mt-1">Monthly billing cycle</p>
+                    )}
                   </div>
-                  <h2 className="text-xl font-display font-bold text-slate-100">{plan.name}</h2>
-                  <p className="text-xs text-slate-400 mt-1">Monthly billing cycle</p>
                 </div>
-                <div className="sm:text-right">
+                <div className="sm:text-right shrink-0">
                   <div className="text-xs text-slate-400">Base Price</div>
                   <div className="text-2xl font-display font-bold text-slate-100 font-mono tabular-nums">
                     ₹{originalPrice.toLocaleString("en-IN")}
@@ -383,32 +397,13 @@ export default function PlanPurchase() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-[#0B101B] border border-slate-800/80 rounded-lg p-3">
-                  <div className="text-xs text-slate-400 flex items-center gap-1.5 mb-1">
-                    <Cpu className="w-3.5 h-3.5 text-indigo-400" /> vCPU
-                  </div>
-                  <div className="text-sm font-mono tabular-nums font-semibold text-slate-100">{plan.cpu}</div>
+              {plan.description2 && (
+                <div className="rounded-lg bg-[#0B101B] border border-slate-800/80 p-4">
+                  <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">
+                    {plan.description2}
+                  </p>
                 </div>
-                <div className="bg-[#0B101B] border border-slate-800/80 rounded-lg p-3">
-                  <div className="text-xs text-slate-400 flex items-center gap-1.5 mb-1">
-                    <MemoryStick className="w-3.5 h-3.5 text-indigo-400" /> Memory
-                  </div>
-                  <div className="text-sm font-mono tabular-nums font-semibold text-slate-100">{plan.ram}</div>
-                </div>
-                <div className="bg-[#0B101B] border border-slate-800/80 rounded-lg p-3">
-                  <div className="text-xs text-slate-400 flex items-center gap-1.5 mb-1">
-                    <Database className="w-3.5 h-3.5 text-indigo-400" /> Storage
-                  </div>
-                  <div className="text-sm font-mono tabular-nums font-semibold text-slate-100">{plan.storage}</div>
-                </div>
-                <div className="bg-[#0B101B] border border-slate-800/80 rounded-lg p-3">
-                  <div className="text-xs text-slate-400 flex items-center gap-1.5 mb-1">
-                    <Activity className="w-3.5 h-3.5 text-indigo-400" /> Bandwidth
-                  </div>
-                  <div className="text-sm font-mono tabular-nums font-semibold text-slate-100">{plan.bandwidth}</div>
-                </div>
-              </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-400 pt-1">
                 <span className="flex items-center gap-1.5">

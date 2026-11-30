@@ -10,12 +10,16 @@ export interface Plan {
   id: string;
   name: string;
   categoryId: string;
-  cpu: string;
-  ram: string;
-  storage: string;
-  bandwidth: string;
+  description1?: string;
+  description2?: string;
+  cpu?: string;
+  ram?: string;
+  storage?: string;
+  bandwidth?: string;
   price: number;
   active?: boolean;
+  logoUrl?: string;
+  backgroundUrl?: string;
   imageUrl?: string;
 }
 
@@ -159,6 +163,7 @@ export interface AuthUser {
 export interface AuthResponse {
   user: AuthUser;
   token: string;
+  expiresAt?: string;
 }
 
 export interface UserProfile {

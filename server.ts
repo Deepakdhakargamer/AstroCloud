@@ -47,6 +47,7 @@ import {
   updateUser,
   deleteUser,
   createSession,
+  getSessionDetailsByToken,
   getSessionUserByToken,
   deleteSessionByToken,
   getOrdersForAdmin,
@@ -263,7 +264,7 @@ async function startServer() {
       active: req.body.active,
       imageUrl:
         req.body.imageUrl !== undefined
-          ? String(req.body.imageUrl || "").trim() || undefined
+          ? String(req.body.imageUrl || "").trim()
           : undefined,
     });
     if (!updated) return res.status(404).json({ error: "Category not found." });
@@ -295,14 +296,16 @@ async function startServer() {
 
     const name = String(req.body.name || "").trim();
     const categoryId = String(req.body.categoryId || "").trim();
+    const description1 = String(req.body.description1 || "").trim();
+    const description2 = String(req.body.description2 || "").trim();
     const cpu = String(req.body.cpu || "").trim();
     const ram = String(req.body.ram || "").trim();
     const storage = String(req.body.storage || "").trim();
     const bandwidth = String(req.body.bandwidth || "").trim();
     const price = Number(req.body.price);
 
-    if (!name || !categoryId || !cpu || !ram || !storage || !bandwidth) {
-      return res.status(400).json({ error: "Plan name, category, CPU, RAM, storage, and bandwidth are required." });
+    if (!name || !categoryId) {
+      return res.status(400).json({ error: "Plan name and category are required." });
     }
     if (!Number.isFinite(price) || price < 0) {
       return res.status(400).json({ error: "Plan price must be a valid non-negative number." });
@@ -310,22 +313,36 @@ async function startServer() {
     if (!getCategoryById(categoryId)) {
       return res.status(400).json({ error: "Selected category does not exist." });
     }
+    if (req.body.logoUrl !== undefined && !isSafeImageOrUrl(req.body.logoUrl, { allowEmpty: true })) {
+      return res.status(400).json({ error: "Invalid plan logo image URL or format." });
+    }
+    if (req.body.backgroundUrl !== undefined && !isSafeImageOrUrl(req.body.backgroundUrl, { allowEmpty: true })) {
+      return res.status(400).json({ error: "Invalid plan background image URL or format." });
+    }
     if (req.body.imageUrl !== undefined && !isSafeImageOrUrl(req.body.imageUrl, { allowEmpty: true })) {
       return res.status(400).json({ error: "Invalid plan image URL or format." });
     }
 
+    const cleanLogo = typeof req.body.logoUrl === "string" ? req.body.logoUrl.trim() : "";
+    const cleanBg = typeof req.body.backgroundUrl === "string" ? req.body.backgroundUrl.trim() : "";
     const cleanImg = typeof req.body.imageUrl === "string" ? req.body.imageUrl.trim() : "";
+    const resolvedBg = cleanBg || cleanImg;
+
     const newPlan: Plan = {
       id: Date.now().toString(),
       name,
       categoryId,
+      description1: description1 || undefined,
+      description2: description2 || undefined,
       cpu,
       ram,
       storage,
       bandwidth,
       price,
       active: req.body.active !== undefined ? Boolean(req.body.active) : true,
-      imageUrl: cleanImg || undefined,
+      logoUrl: cleanLogo || undefined,
+      backgroundUrl: resolvedBg || undefined,
+      imageUrl: resolvedBg || undefined,
     };
     res.status(201).json(createPlan(newPlan));
   });
@@ -349,25 +366,23 @@ async function startServer() {
       }
       patch.categoryId = val;
     }
+    if (req.body.description1 !== undefined) {
+      patch.description1 = String(req.body.description1 || "").trim();
+    }
+    if (req.body.description2 !== undefined) {
+      patch.description2 = String(req.body.description2 || "").trim();
+    }
     if (req.body.cpu !== undefined) {
-      const val = String(req.body.cpu).trim();
-      if (!val) return res.status(400).json({ error: "CPU specification cannot be empty." });
-      patch.cpu = val;
+      patch.cpu = String(req.body.cpu || "").trim();
     }
     if (req.body.ram !== undefined) {
-      const val = String(req.body.ram).trim();
-      if (!val) return res.status(400).json({ error: "RAM specification cannot be empty." });
-      patch.ram = val;
+      patch.ram = String(req.body.ram || "").trim();
     }
     if (req.body.storage !== undefined) {
-      const val = String(req.body.storage).trim();
-      if (!val) return res.status(400).json({ error: "Storage specification cannot be empty." });
-      patch.storage = val;
+      patch.storage = String(req.body.storage || "").trim();
     }
     if (req.body.bandwidth !== undefined) {
-      const val = String(req.body.bandwidth).trim();
-      if (!val) return res.status(400).json({ error: "Bandwidth specification cannot be empty." });
-      patch.bandwidth = val;
+      patch.bandwidth = String(req.body.bandwidth || "").trim();
     }
     if (req.body.price !== undefined) {
       const price = Number(req.body.price);
@@ -379,11 +394,26 @@ async function startServer() {
     if (req.body.active !== undefined) {
       patch.active = Boolean(req.body.active);
     }
-    if (req.body.imageUrl !== undefined) {
+    if (req.body.logoUrl !== undefined) {
+      if (!isSafeImageOrUrl(req.body.logoUrl, { allowEmpty: true })) {
+        return res.status(400).json({ error: "Invalid plan logo image URL or format." });
+      }
+      patch.logoUrl = String(req.body.logoUrl || "").trim();
+    }
+    if (req.body.backgroundUrl !== undefined) {
+      if (!isSafeImageOrUrl(req.body.backgroundUrl, { allowEmpty: true })) {
+        return res.status(400).json({ error: "Invalid plan background image URL or format." });
+      }
+      const cleanBg = String(req.body.backgroundUrl || "").trim();
+      patch.backgroundUrl = cleanBg;
+      patch.imageUrl = cleanBg;
+    } else if (req.body.imageUrl !== undefined) {
       if (!isSafeImageOrUrl(req.body.imageUrl, { allowEmpty: true })) {
         return res.status(400).json({ error: "Invalid plan image URL or format." });
       }
-      patch.imageUrl = String(req.body.imageUrl || "").trim() || undefined;
+      const cleanImg = String(req.body.imageUrl || "").trim();
+      patch.imageUrl = cleanImg;
+      patch.backgroundUrl = cleanImg;
     }
 
     const updated = updatePlan(req.params.id, patch);
@@ -1357,6 +1387,7 @@ async function startServer() {
       return res.status(200).json({
         user: toSafeUser(newUser),
         token: session.token,
+        expiresAt: session.expiresAt,
       });
     } catch (err) {
       console.error("Registration failed while persisting user/session:", err);
@@ -1426,6 +1457,7 @@ async function startServer() {
       return res.status(200).json({
         user: toSafeUser(user),
         token: session.token,
+        expiresAt: session.expiresAt,
       });
     } catch (err) {
       console.error("Login failed while creating session:", err);
@@ -1434,16 +1466,20 @@ async function startServer() {
   });
 
   app.get("/api/auth/me", (req, res) => {
-    const user = getSessionUser(req);
-    if (!user) {
+    const token = extractToken(req);
+    const details = token ? getSessionDetailsByToken(token) : null;
+    if (!details) {
       return res.status(401).json({ error: "Not authenticated or session expired." });
     }
-    const status = normalizeUserStatus(user.status);
+    const status = normalizeUserStatus(details.user.status);
     if (status === "inactive" || status === "suspended" || status === "disabled") {
       return res.status(403).json({ error: `Account is ${status}.` });
     }
     setNoCacheHeaders(res);
-    res.json({ user: toSafeUser(user) });
+    res.json({
+      user: toSafeUser(details.user),
+      expiresAt: details.expiresAt,
+    });
   });
 
   app.post("/api/auth/logout", (req, res) => {

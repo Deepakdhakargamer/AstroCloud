@@ -34,12 +34,16 @@ export interface Plan {
   id: string;
   name: string;
   categoryId: string;
+  description1?: string;
+  description2?: string;
   cpu: string;
   ram: string;
   storage: string;
   bandwidth: string;
   price: number;
   active?: boolean;
+  logoUrl?: string;
+  backgroundUrl?: string;
   imageUrl?: string;
 }
 
@@ -284,10 +288,30 @@ export function normalizeTicketStatus(status?: string | null): TicketStatus {
 }
 
 const defaultCategories: Category[] = [
-  { id: "1", name: "HVM", description: "Hardware Virtual Machine for full virtualization.", active: true },
-  { id: "2", name: "VPS", description: "Virtual Private Server for everyday workloads.", active: true },
-  { id: "3", name: "VDS", description: "Virtual Dedicated Server with reserved resources.", active: true },
-  { id: "4", name: "Minecraft", description: "Optimized servers for Minecraft hosting.", active: true },
+  {
+    id: "1",
+    name: "HVM",
+    description: "Virtualization: Full KVM Isolation\nStorage: RAID-10 NVMe SSD\nNetwork: 10 Gbps + DDoS Shield",
+    active: true,
+  },
+  {
+    id: "2",
+    name: "VPS",
+    description: "Compute: High-Speed Cloud Nodes\nStorage: Pure NVMe Arrays\nIdeal For: Web Apps, APIs & Bots",
+    active: true,
+  },
+  {
+    id: "3",
+    name: "VDS",
+    description: "Resources: 100% Dedicated Cores\nMemory: Guaranteed ECC RAM\nIdeal For: Databases & Heavy Load",
+    active: true,
+  },
+  {
+    id: "4",
+    name: "Minecraft",
+    description: "CPU: High-Clock Gaming Cores\nShield: Always-On Game DDoS\nReady For: Paper, Forge & Mods",
+    active: true,
+  },
 ];
 
 const defaultPlans: Plan[] = [
@@ -410,12 +434,16 @@ export function initDatabase(): void {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       category_id TEXT NOT NULL,
-      cpu TEXT NOT NULL,
-      ram TEXT NOT NULL,
-      storage TEXT NOT NULL,
-      bandwidth TEXT NOT NULL,
+      description1 TEXT NOT NULL DEFAULT '',
+      description2 TEXT NOT NULL DEFAULT '',
+      cpu TEXT NOT NULL DEFAULT '',
+      ram TEXT NOT NULL DEFAULT '',
+      storage TEXT NOT NULL DEFAULT '',
+      bandwidth TEXT NOT NULL DEFAULT '',
       price REAL NOT NULL,
       active INTEGER NOT NULL DEFAULT 1,
+      logo_url TEXT,
+      background_url TEXT,
       image_url TEXT
     );
 
@@ -533,6 +561,7 @@ export function initDatabase(): void {
   `);
 
   dbInstance = db;
+  ensurePlanSchemaColumns(db);
 
   const userCount = Number((db.prepare("SELECT COUNT(*) AS cnt FROM users").get() as any)?.cnt || 0);
   const categoryCount = Number((db.prepare("SELECT COUNT(*) AS cnt FROM categories").get() as any)?.cnt || 0);
@@ -542,8 +571,64 @@ export function initDatabase(): void {
     migrateFromLegacyJsonOrSeedDefaults();
   }
 
+  upgradeLegacyDefaultCategoryDescriptions(db);
   ensureRequiredAdmins();
-  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date().toISOString());
+  const oneHourCutoffIso = new Date(Date.now() - SESSION_TTL_MS).toISOString();
+  db.prepare("DELETE FROM sessions WHERE expires_at < ? OR created_at < ?").run(
+    new Date().toISOString(),
+    oneHourCutoffIso
+  );
+}
+
+function upgradeLegacyDefaultCategoryDescriptions(db: DatabaseSync): void {
+  const legacyMappings: Array<{ name: string; legacyDesc: string; newDesc: string }> = [
+    {
+      name: "HVM",
+      legacyDesc: "Hardware Virtual Machine for full virtualization.",
+      newDesc: defaultCategories[0].description,
+    },
+    {
+      name: "VPS",
+      legacyDesc: "Virtual Private Server for everyday workloads.",
+      newDesc: defaultCategories[1].description,
+    },
+    {
+      name: "VDS",
+      legacyDesc: "Virtual Dedicated Server with reserved resources.",
+      newDesc: defaultCategories[2].description,
+    },
+    {
+      name: "Minecraft",
+      legacyDesc: "Optimized servers for Minecraft hosting.",
+      newDesc: defaultCategories[3].description,
+    },
+  ];
+  const stmt = db.prepare(
+    "UPDATE categories SET description = ? WHERE LOWER(name) = LOWER(?) AND description = ?"
+  );
+  for (const item of legacyMappings) {
+    stmt.run(item.newDesc, item.name, item.legacyDesc);
+  }
+}
+
+function ensurePlanSchemaColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(plans)").all() as Array<{ name?: string }>;
+  const existing = new Set(columns.map((c) => String(c.name || "").toLowerCase()));
+  if (!existing.has("description1")) {
+    db.exec("ALTER TABLE plans ADD COLUMN description1 TEXT NOT NULL DEFAULT ''");
+  }
+  if (!existing.has("description2")) {
+    db.exec("ALTER TABLE plans ADD COLUMN description2 TEXT NOT NULL DEFAULT ''");
+  }
+  if (!existing.has("logo_url")) {
+    db.exec("ALTER TABLE plans ADD COLUMN logo_url TEXT");
+  }
+  if (!existing.has("background_url")) {
+    db.exec("ALTER TABLE plans ADD COLUMN background_url TEXT");
+  }
+  if (!existing.has("image_url")) {
+    db.exec("ALTER TABLE plans ADD COLUMN image_url TEXT");
+  }
 }
 
 function migrateFromLegacyJsonOrSeedDefaults(): void {
@@ -587,20 +672,27 @@ function migrateFromLegacyJsonOrSeedDefaults(): void {
     }
 
     const insertPlan = db.prepare(
-      "INSERT OR REPLACE INTO plans (id, name, category_id, cpu, ram, storage, bandwidth, price, active, image_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      `INSERT OR REPLACE INTO plans
+       (id, name, category_id, description1, description2, cpu, ram, storage, bandwidth, price, active, logo_url, background_url, image_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     for (const p of plans) {
+      const bg = p.backgroundUrl || p.imageUrl || null;
       insertPlan.run(
         String(p.id),
         String(p.name || ""),
         String(p.categoryId || ""),
+        String(p.description1 || ""),
+        String(p.description2 || ""),
         String(p.cpu || ""),
         String(p.ram || ""),
         String(p.storage || ""),
         String(p.bandwidth || ""),
         Number(p.price || 0),
         p.active === false ? 0 : 1,
-        p.imageUrl ? String(p.imageUrl) : null
+        p.logoUrl ? String(p.logoUrl) : null,
+        bg ? String(bg) : null,
+        p.imageUrl ? String(p.imageUrl) : bg ? String(bg) : null
       );
     }
 
@@ -861,17 +953,22 @@ function mapCategory(row: any): Category {
 }
 
 function mapPlan(row: any): Plan {
+  const bgUrl = row.background_url || row.image_url || undefined;
   return {
     id: String(row.id),
     name: String(row.name),
     categoryId: String(row.category_id),
-    cpu: String(row.cpu),
-    ram: String(row.ram),
-    storage: String(row.storage),
-    bandwidth: String(row.bandwidth),
+    description1: row.description1 ? String(row.description1) : undefined,
+    description2: row.description2 ? String(row.description2) : undefined,
+    cpu: String(row.cpu || ""),
+    ram: String(row.ram || ""),
+    storage: String(row.storage || ""),
+    bandwidth: String(row.bandwidth || ""),
     price: Number(row.price),
     active: row.active !== 0,
-    imageUrl: row.image_url || undefined,
+    logoUrl: row.logo_url || undefined,
+    backgroundUrl: bgUrl || undefined,
+    imageUrl: row.image_url || bgUrl || undefined,
   };
 }
 
@@ -991,7 +1088,10 @@ export function updateCategory(id: string, patch: Partial<Category>): Category |
     name: patch.name !== undefined ? String(patch.name) : existing.name,
     description: patch.description !== undefined ? String(patch.description) : existing.description,
     active: patch.active !== undefined ? Boolean(patch.active) : existing.active,
-    imageUrl: patch.imageUrl !== undefined ? patch.imageUrl : existing.imageUrl,
+    imageUrl:
+      patch.imageUrl !== undefined
+        ? (String(patch.imageUrl || "").trim() || undefined)
+        : existing.imageUrl,
   };
   db.prepare("UPDATE categories SET name = ?, description = ?, active = ?, image_url = ? WHERE id = ?").run(
     updated.name,
@@ -1030,24 +1130,42 @@ export function getPlanById(id: string): Plan | null {
 }
 
 export function createPlan(data: Plan): Plan {
+  const bgUrl = data.backgroundUrl || data.imageUrl || undefined;
+  const created: Plan = {
+    ...data,
+    description1: data.description1?.trim() || undefined,
+    description2: data.description2?.trim() || undefined,
+    cpu: data.cpu || "",
+    ram: data.ram || "",
+    storage: data.storage || "",
+    bandwidth: data.bandwidth || "",
+    logoUrl: data.logoUrl || undefined,
+    backgroundUrl: bgUrl,
+    imageUrl: data.imageUrl || bgUrl,
+  };
   getDb()
     .prepare(
-      `INSERT INTO plans (id, name, category_id, cpu, ram, storage, bandwidth, price, active, image_url)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO plans
+       (id, name, category_id, description1, description2, cpu, ram, storage, bandwidth, price, active, logo_url, background_url, image_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
-      data.id,
-      data.name,
-      data.categoryId,
-      data.cpu,
-      data.ram,
-      data.storage,
-      data.bandwidth,
-      data.price,
-      data.active === false ? 0 : 1,
-      data.imageUrl || null
+      created.id,
+      created.name,
+      created.categoryId,
+      created.description1 || "",
+      created.description2 || "",
+      created.cpu,
+      created.ram,
+      created.storage,
+      created.bandwidth,
+      created.price,
+      created.active === false ? 0 : 1,
+      created.logoUrl || null,
+      created.backgroundUrl || null,
+      created.imageUrl || null
     );
-  return data;
+  return created;
 }
 
 export function updatePlan(id: string, patch: Partial<Plan>): Plan | null {
@@ -1055,31 +1173,61 @@ export function updatePlan(id: string, patch: Partial<Plan>): Plan | null {
   const existingRow = db.prepare("SELECT * FROM plans WHERE id = ?").get(id);
   if (!existingRow) return null;
   const existing = mapPlan(existingRow);
+
+  const nextLogoUrl =
+    patch.logoUrl !== undefined ? (String(patch.logoUrl || "").trim() || undefined) : existing.logoUrl;
+  const nextBackgroundUrl =
+    patch.backgroundUrl !== undefined
+      ? (String(patch.backgroundUrl || "").trim() || undefined)
+      : patch.imageUrl !== undefined
+        ? (String(patch.imageUrl || "").trim() || undefined)
+        : existing.backgroundUrl;
+  const nextImageUrl =
+    patch.imageUrl !== undefined
+      ? (String(patch.imageUrl || "").trim() || undefined)
+      : patch.backgroundUrl !== undefined
+        ? nextBackgroundUrl
+        : existing.imageUrl;
+
   const updated: Plan = {
     id: existing.id,
     name: patch.name !== undefined ? String(patch.name) : existing.name,
     categoryId: patch.categoryId !== undefined ? String(patch.categoryId) : existing.categoryId,
+    description1:
+      patch.description1 !== undefined
+        ? (String(patch.description1).trim() || undefined)
+        : existing.description1,
+    description2:
+      patch.description2 !== undefined
+        ? (String(patch.description2).trim() || undefined)
+        : existing.description2,
     cpu: patch.cpu !== undefined ? String(patch.cpu) : existing.cpu,
     ram: patch.ram !== undefined ? String(patch.ram) : existing.ram,
     storage: patch.storage !== undefined ? String(patch.storage) : existing.storage,
     bandwidth: patch.bandwidth !== undefined ? String(patch.bandwidth) : existing.bandwidth,
     price: patch.price !== undefined && !isNaN(Number(patch.price)) ? Number(patch.price) : existing.price,
     active: patch.active !== undefined ? Boolean(patch.active) : existing.active,
-    imageUrl: patch.imageUrl !== undefined ? patch.imageUrl : existing.imageUrl,
+    logoUrl: nextLogoUrl,
+    backgroundUrl: nextBackgroundUrl,
+    imageUrl: nextImageUrl,
   };
   db.prepare(
     `UPDATE plans
-     SET name = ?, category_id = ?, cpu = ?, ram = ?, storage = ?, bandwidth = ?, price = ?, active = ?, image_url = ?
+     SET name = ?, category_id = ?, description1 = ?, description2 = ?, cpu = ?, ram = ?, storage = ?, bandwidth = ?, price = ?, active = ?, logo_url = ?, background_url = ?, image_url = ?
      WHERE id = ?`
   ).run(
     updated.name,
     updated.categoryId,
+    updated.description1 || "",
+    updated.description2 || "",
     updated.cpu,
     updated.ram,
     updated.storage,
     updated.bandwidth,
     updated.price,
     updated.active === false ? 0 : 1,
+    updated.logoUrl || null,
+    updated.backgroundUrl || null,
     updated.imageUrl || null,
     id
   );
@@ -1334,6 +1482,8 @@ export function deleteUser(id: string): void {
   });
 }
 
+export const SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour
+
 export function createSession(userId: string): SessionRecord {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
@@ -1341,10 +1491,11 @@ export function createSession(userId: string): SessionRecord {
     token: crypto.randomBytes(32).toString("hex"),
     userId,
     createdAt: nowIso,
-    expiresAt: new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
   };
   const db = getDb();
-  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(nowIso);
+  const cutoffIso = new Date(now - SESSION_TTL_MS).toISOString();
+  db.prepare("DELETE FROM sessions WHERE expires_at < ? OR created_at < ?").run(nowIso, cutoffIso);
   db.prepare("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(
     record.token,
     record.userId,
@@ -1354,13 +1505,22 @@ export function createSession(userId: string): SessionRecord {
   return record;
 }
 
-export function getSessionUserByToken(token: string): UserRecord | null {
+export function getSessionDetailsByToken(
+  token: string
+): { user: UserRecord; expiresAt: string } | null {
   if (!token) return null;
   const db = getDb();
   const sessionRow = db.prepare("SELECT * FROM sessions WHERE token = ?").get(token) as any;
   if (!sessionRow) return null;
 
-  if (new Date(sessionRow.expires_at).getTime() < Date.now()) {
+  const createdMs = new Date(sessionRow.created_at).getTime();
+  const storedExpiresMs = new Date(sessionRow.expires_at).getTime();
+  const maxAllowedMs = Number.isFinite(createdMs) ? createdMs + SESSION_TTL_MS : storedExpiresMs;
+  const effectiveExpiresMs = Number.isFinite(storedExpiresMs)
+    ? Math.min(storedExpiresMs, maxAllowedMs)
+    : maxAllowedMs;
+
+  if (!Number.isFinite(effectiveExpiresMs) || effectiveExpiresMs <= Date.now()) {
     db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
     return null;
   }
@@ -1373,7 +1533,14 @@ export function getSessionUserByToken(token: string): UserRecord | null {
   if (status === "inactive" || status === "suspended" || status === "disabled") {
     return null;
   }
-  return user;
+  return {
+    user,
+    expiresAt: new Date(effectiveExpiresMs).toISOString(),
+  };
+}
+
+export function getSessionUserByToken(token: string): UserRecord | null {
+  return getSessionDetailsByToken(token)?.user || null;
 }
 
 export function deleteSessionByToken(token: string): void {

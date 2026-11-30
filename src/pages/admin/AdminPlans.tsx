@@ -18,6 +18,7 @@ import {
   Eye,
   EyeOff,
   Server,
+  Image as ImageIcon,
 } from "lucide-react";
 
 export default function AdminPlans() {
@@ -69,11 +70,10 @@ export default function AdminPlans() {
     setCurrentPlan({
       name: "",
       categoryId: categories.length > 0 ? categories[0].id : "",
-      cpu: "",
-      ram: "",
-      storage: "",
-      bandwidth: "",
+      description1: "",
+      description2: "",
       price: 0,
+      logoUrl: "",
     });
     setIsModalOpen(true);
   };
@@ -81,7 +81,12 @@ export default function AdminPlans() {
   const handleOpenEdit = (plan: Plan) => {
     setModalMode("edit");
     setModalError(null);
-    setCurrentPlan({ ...plan });
+    setCurrentPlan({
+      ...plan,
+      description1: plan.description1 || "",
+      description2: plan.description2 || "",
+      logoUrl: plan.logoUrl || "",
+    });
     setIsModalOpen(true);
   };
 
@@ -97,16 +102,24 @@ export default function AdminPlans() {
       setModalError("Please create and select a category before saving a plan.");
       return;
     }
+
+    const payload: Partial<Plan> = {
+      name: (currentPlan.name || "").trim(),
+      categoryId: currentPlan.categoryId,
+      description1: (currentPlan.description1 || "").trim(),
+      description2: (currentPlan.description2 || "").trim(),
+      price: Number(currentPlan.price ?? 0),
+      logoUrl: (currentPlan.logoUrl || "").trim(),
+    };
+
     try {
       setSaving(true);
       if (modalMode === "add") {
-        await createPlan(currentPlan as Partial<Plan>);
+        await createPlan(payload);
         showMessage("success", "Plan added successfully.");
-      } else {
-        if (currentPlan.id) {
-          await updatePlan(currentPlan.id, currentPlan);
-          showMessage("success", "Plan updated successfully.");
-        }
+      } else if (currentPlan.id) {
+        await updatePlan(currentPlan.id, payload);
+        showMessage("success", "Plan updated successfully.");
       }
       setIsModalOpen(false);
       loadData();
@@ -141,7 +154,7 @@ export default function AdminPlans() {
     }
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const validTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"];
@@ -150,14 +163,14 @@ export default function AdminPlans() {
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      setModalError("Cover image file must be under 5MB.");
+      setModalError("Image file must be under 5MB.");
       return;
     }
     const reader = new FileReader();
     reader.onloadend = () => {
       if (typeof reader.result === "string") {
         setModalError(null);
-        setCurrentPlan({ ...currentPlan, imageUrl: reader.result });
+        setCurrentPlan((prev) => ({ ...prev, logoUrl: reader.result as string }));
       }
     };
     reader.onerror = () => {
@@ -179,7 +192,7 @@ export default function AdminPlans() {
               Manage Plans
             </h1>
             <p className="text-sm text-slate-400 mt-0.5">
-              Configure compute specifications, categories, and monthly INR pricing.
+              Configure plan names, descriptions, logos, and monthly INR pricing.
             </p>
           </div>
         </div>
@@ -232,11 +245,9 @@ export default function AdminPlans() {
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-[#0B101B] border-b border-slate-800 text-slate-400 text-xs font-semibold uppercase tracking-wider">
-                <th className="py-3 px-4 w-20">Image</th>
-                <th className="py-3 px-4">Plan Name</th>
+                <th className="py-3 px-4 w-20">Logo</th>
+                <th className="py-3 px-4">Plan &amp; Descriptions</th>
                 <th className="py-3 px-4">Category</th>
-                <th className="py-3 px-4">CPU / RAM</th>
-                <th className="py-3 px-4">Storage / BW</th>
                 <th className="py-3 px-4 text-right">Monthly Price</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -245,13 +256,13 @@ export default function AdminPlans() {
             <tbody className="divide-y divide-slate-800/70">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-500">
+                  <td colSpan={6} className="py-10 text-center text-slate-500">
                     Loading plans...
                   </td>
                 </tr>
               ) : plans.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-500">
+                  <td colSpan={6} className="py-10 text-center text-slate-500">
                     No plans found.
                   </td>
                 </tr>
@@ -261,31 +272,40 @@ export default function AdminPlans() {
                   return (
                     <tr key={plan.id} className="hover:bg-[#151F32]/50 transition-colors">
                       <td className="py-3 px-4">
-                        {plan.imageUrl ? (
+                        {plan.logoUrl ? (
                           <div className="w-11 h-11 rounded-lg bg-[#0B101B] border border-slate-800 overflow-hidden">
                             <img
-                              src={plan.imageUrl}
-                              alt={plan.name}
+                              src={plan.logoUrl}
+                              alt={`${plan.name} logo`}
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
                           </div>
                         ) : (
-                          <div className="w-11 h-11 rounded-lg bg-[#0B101B] border border-slate-800 flex items-center justify-center text-slate-600 text-[10px] font-semibold">
-                            None
+                          <div className="w-11 h-11 rounded-lg bg-[#0B101B] border border-slate-800 flex items-center justify-center text-indigo-400">
+                            <Server className="w-4 h-4" />
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-4 font-semibold text-slate-100">{plan.name}</td>
+                      <td className="py-3 px-4 max-w-md">
+                        <div className="font-semibold text-slate-100">{plan.name}</div>
+                        {plan.description1 && (
+                          <div className="text-xs text-indigo-300/90 mt-0.5 truncate">
+                            {plan.description1}
+                          </div>
+                        )}
+                        {plan.description2 ? (
+                          <div className="text-xs text-slate-400 mt-0.5 line-clamp-1">
+                            {plan.description2}
+                          </div>
+                        ) : (plan.cpu || plan.ram || plan.storage) ? (
+                          <div className="text-xs text-slate-500 font-mono mt-0.5 truncate">
+                            {[plan.cpu, plan.ram, plan.storage, plan.bandwidth].filter(Boolean).join(" · ")}
+                          </div>
+                        ) : null}
+                      </td>
                       <td className="py-3 px-4 text-xs text-slate-300">
                         {category?.name || "Unknown"}
-                      </td>
-                      <td className="py-3 px-4 text-xs">
-                        <div className="text-slate-200 font-medium font-mono tabular-nums">{plan.cpu}</div>
-                        <div className="text-slate-500 font-mono tabular-nums mt-0.5">{plan.ram}</div>
-                      </td>
-                      <td className="py-3 px-4 text-xs">
-                        <div className="text-slate-200 font-medium font-mono tabular-nums">{plan.storage}</div>
-                        <div className="text-slate-500 font-mono tabular-nums mt-0.5">{plan.bandwidth}</div>
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-indigo-400">
                         ₹{plan.price.toLocaleString("en-IN")}/mo
@@ -352,20 +372,21 @@ export default function AdminPlans() {
               initial={{ opacity: 0, scale: 0.96, y: 8 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              className="relative w-full max-w-lg bg-[#0F1624] border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              className="relative w-full max-w-2xl bg-[#0F1624] border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
             >
               <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-[#0B101B]">
                 <h2 className="text-lg font-display font-bold text-slate-100">
-                  {modalMode === "add" ? "Add Compute Plan" : "Edit Plan"}
+                  {modalMode === "add" ? "Add Plan" : "Edit Plan"}
                 </h2>
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-[#151F32] transition-colors"
+                  className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-[#151F32] transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
+
               <div className="p-6 overflow-y-auto">
                 {modalError && (
                   <div className="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
@@ -373,150 +394,156 @@ export default function AdminPlans() {
                     <span>{modalError}</span>
                   </div>
                 )}
-                <form id="plan-form" onSubmit={handleSave} className="space-y-4">
+
+                <form id="plan-form" onSubmit={handleSave} className="space-y-5">
+                  {/* Plan Name + Category + Price */}
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                    <div className="sm:col-span-5 space-y-1.5">
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        Plan Name
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={currentPlan.name || ""}
+                        onChange={(e) => setCurrentPlan({ ...currentPlan, name: e.target.value })}
+                        className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
+                        placeholder="e.g. VPS Pro"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-4 space-y-1.5">
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        Category
+                      </label>
+                      <select
+                        required
+                        value={currentPlan.categoryId || ""}
+                        onChange={(e) =>
+                          setCurrentPlan({ ...currentPlan, categoryId: e.target.value })
+                        }
+                        className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
+                      >
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-3 space-y-1.5">
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        Price (₹ INR)
+                      </label>
+                      <input
+                        required
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={currentPlan.price ?? 0}
+                        onChange={(e) =>
+                          setCurrentPlan({
+                            ...currentPlan,
+                            price: Number.isNaN(parseFloat(e.target.value))
+                              ? 0
+                              : parseFloat(e.target.value),
+                          })
+                        }
+                        className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 focus:outline-none focus:border-indigo-500"
+                        placeholder="0.00"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Description 1 (Small Text) */}
                   <div className="space-y-1.5">
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                      Plan Name
+                      Description 1 <span className="text-slate-500 normal-case font-normal">(small text)</span>
                     </label>
                     <input
-                      required
                       type="text"
-                      value={currentPlan.name || ""}
-                      onChange={(e) => setCurrentPlan({ ...currentPlan, name: e.target.value })}
-                      className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
-                      placeholder="e.g. VPS Pro"
+                      value={currentPlan.description1 || ""}
+                      onChange={(e) =>
+                        setCurrentPlan({ ...currentPlan, description1: e.target.value })
+                      }
+                      className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+                      placeholder="e.g. 2 vCPU · 4 GB RAM · Best for web apps & Discord bots"
                     />
                   </div>
+
+                  {/* Description 2 (Normal Text) */}
                   <div className="space-y-1.5">
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                      Category
+                      Description 2 <span className="text-slate-500 normal-case font-normal">(normal text)</span>
                     </label>
-                    <select
-                      required
-                      value={currentPlan.categoryId || ""}
+                    <textarea
+                      rows={3}
+                      value={currentPlan.description2 || ""}
                       onChange={(e) =>
-                        setCurrentPlan({ ...currentPlan, categoryId: e.target.value })
+                        setCurrentPlan({ ...currentPlan, description2: e.target.value })
                       }
-                      className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
-                    >
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                        CPU
-                      </label>
-                      <input
-                        required
-                        type="text"
-                        value={currentPlan.cpu || ""}
-                        onChange={(e) => setCurrentPlan({ ...currentPlan, cpu: e.target.value })}
-                        className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
-                        placeholder="e.g. 2 vCPU"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                        RAM
-                      </label>
-                      <input
-                        required
-                        type="text"
-                        value={currentPlan.ram || ""}
-                        onChange={(e) => setCurrentPlan({ ...currentPlan, ram: e.target.value })}
-                        className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
-                        placeholder="e.g. 4 GB"
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                        Storage
-                      </label>
-                      <input
-                        required
-                        type="text"
-                        value={currentPlan.storage || ""}
-                        onChange={(e) =>
-                          setCurrentPlan({ ...currentPlan, storage: e.target.value })
-                        }
-                        className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
-                        placeholder="e.g. 60 GB NVMe"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                        Bandwidth
-                      </label>
-                      <input
-                        required
-                        type="text"
-                        value={currentPlan.bandwidth || ""}
-                        onChange={(e) =>
-                          setCurrentPlan({ ...currentPlan, bandwidth: e.target.value })
-                        }
-                        className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
-                        placeholder="e.g. 2 TB"
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                      Monthly Price (₹ INR)
-                    </label>
-                    <input
-                      required
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={currentPlan.price ?? 0}
-                      onChange={(e) =>
-                        setCurrentPlan({
-                          ...currentPlan,
-                          price: Number.isNaN(parseFloat(e.target.value))
-                            ? 0
-                            : parseFloat(e.target.value),
-                        })
-                      }
-                      className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 focus:outline-none focus:border-indigo-500"
-                      placeholder="0.00"
+                      className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500 resize-y"
+                      placeholder="Write the full plan details, included storage, DDoS protection, or highlights..."
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                      Cover Image (Optional)
-                    </label>
-                    <div className="flex items-center gap-4">
-                      {currentPlan.imageUrl && (
-                        <div className="w-14 h-14 rounded-lg bg-[#070A11] border border-slate-700 overflow-hidden shrink-0">
+
+                  {/* Plan Logo Uploader */}
+                  <div className="p-4 rounded-xl bg-[#0B101B] border border-slate-800 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        Plan Logo
+                      </label>
+                      {currentPlan.logoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPlan({ ...currentPlan, logoUrl: "" })}
+                          className="text-xs text-rose-400 hover:text-rose-300 cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-lg bg-[#070A11] border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center text-slate-500">
+                        {currentPlan.logoUrl ? (
                           <img
-                            src={currentPlan.imageUrl}
-                            alt="Preview"
+                            src={currentPlan.logoUrl}
+                            alt="Logo preview"
                             className="w-full h-full object-cover"
                           />
-                        </div>
-                      )}
+                        ) : (
+                          <ImageIcon className="w-4 h-4" />
+                        )}
+                      </div>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp,image/gif"
-                        onChange={handleImageUpload}
-                        className="flex-1 bg-[#070A11] border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500"
+                        onChange={handleLogoFileUpload}
+                        className="flex-1 min-w-0 bg-[#070A11] border border-slate-800 rounded-lg px-2.5 py-2 text-xs text-slate-400 file:mr-2.5 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500 cursor-pointer"
                       />
                     </div>
+
+                    <input
+                      type="text"
+                      value={currentPlan.logoUrl || ""}
+                      onChange={(e) =>
+                        setCurrentPlan({ ...currentPlan, logoUrl: e.target.value })
+                      }
+                      placeholder="Or paste Logo URL (https://...)"
+                      className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+                    />
                   </div>
+
                 </form>
               </div>
+
               <div className="px-6 py-4 border-t border-slate-800 flex justify-end gap-3 bg-[#0B101B]">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-300 bg-[#151F32] hover:bg-slate-800 border border-slate-700/70 transition-colors"
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-300 bg-[#151F32] hover:bg-slate-800 border border-slate-700/70 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -524,7 +551,7 @@ export default function AdminPlans() {
                   type="submit"
                   form="plan-form"
                   disabled={saving}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50"
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {saving ? "Saving..." : modalMode === "add" ? "Create Plan" : "Save Changes"}
                 </button>
@@ -564,14 +591,14 @@ export default function AdminPlans() {
                 <button
                   type="button"
                   onClick={() => setIsDeleteModalOpen(false)}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#151F32] hover:bg-slate-800 border border-slate-700/70 text-slate-300 transition-colors"
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#151F32] hover:bg-slate-800 border border-slate-700/70 text-slate-300 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleDelete}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors"
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer"
                 >
                   Delete
                 </button>

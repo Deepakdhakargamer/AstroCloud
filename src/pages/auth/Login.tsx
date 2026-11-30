@@ -117,6 +117,13 @@ export default function Login() {
           </div>
         )}
 
+        {notice === "session_expired" && (
+          <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-start gap-3 text-amber-300 text-xs">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <span>Your session automatically logged out after 1 hour. Please sign in again to continue.</span>
+          </div>
+        )}
+
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}

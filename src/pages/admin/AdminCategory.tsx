@@ -17,6 +17,7 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Image as ImageIcon,
 } from "lucide-react";
 
 export default function AdminCategory() {
@@ -66,6 +67,7 @@ export default function AdminCategory() {
     setCurrentCategory({
       name: "",
       description: "",
+      imageUrl: "",
       active: true,
     });
     setIsModalOpen(true);
@@ -74,7 +76,10 @@ export default function AdminCategory() {
   const handleOpenEdit = (category: Category) => {
     setModalMode("edit");
     setModalError(null);
-    setCurrentCategory({ ...category });
+    setCurrentCategory({
+      ...category,
+      imageUrl: category.imageUrl || "",
+    });
     setIsModalOpen(true);
   };
 
@@ -86,14 +91,20 @@ export default function AdminCategory() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
+    const payload: Partial<Category> = {
+      name: (currentCategory.name || "").trim(),
+      description: (currentCategory.description || "").trim(),
+      imageUrl: (currentCategory.imageUrl || "").trim(),
+      active: currentCategory.active !== false,
+    };
     try {
       setSaving(true);
       if (modalMode === "add") {
-        await createCategory(currentCategory as Partial<Category>);
+        await createCategory(payload);
         showMessage("success", "Category added successfully.");
       } else {
         if (currentCategory.id) {
-          await updateCategory(currentCategory.id, currentCategory);
+          await updateCategory(currentCategory.id, payload);
           showMessage("success", "Category updated successfully.");
         }
       }
@@ -139,7 +150,7 @@ export default function AdminCategory() {
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      setModalError("Cover image file must be under 5MB.");
+      setModalError("Background image file must be under 5MB.");
       return;
     }
     const reader = new FileReader();
@@ -221,7 +232,7 @@ export default function AdminCategory() {
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-[#0B101B] border-b border-slate-800 text-slate-400 text-xs font-semibold uppercase tracking-wider">
-                <th className="py-3 px-4 w-20">Image</th>
+                <th className="py-3 px-4 w-24">Background</th>
                 <th className="py-3 px-4 w-1/4">Name</th>
                 <th className="py-3 px-4">Description</th>
                 <th className="py-3 px-4 w-32">Status</th>
@@ -375,27 +386,51 @@ export default function AdminCategory() {
                       placeholder="High performance dedicated compute clusters..."
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                      Cover Image (Optional)
-                    </label>
-                    <div className="flex items-center gap-4">
+                  <div className="p-4 rounded-xl bg-[#0B101B] border border-slate-800 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        Background Image
+                      </label>
                       {currentCategory.imageUrl && (
-                        <div className="w-14 h-14 rounded-lg bg-[#070A11] border border-slate-700 overflow-hidden shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setCurrentCategory({ ...currentCategory, imageUrl: "" })}
+                          className="text-xs text-rose-400 hover:text-rose-300 cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="w-16 h-12 rounded-lg bg-[#070A11] border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center text-slate-500">
+                        {currentCategory.imageUrl ? (
                           <img
                             src={currentCategory.imageUrl}
-                            alt="Preview"
+                            alt="Background preview"
                             className="w-full h-full object-cover"
                           />
-                        </div>
-                      )}
+                        ) : (
+                          <ImageIcon className="w-4 h-4" />
+                        )}
+                      </div>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp,image/gif"
                         onChange={handleImageUpload}
-                        className="flex-1 bg-[#070A11] border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500"
+                        className="flex-1 min-w-0 bg-[#070A11] border border-slate-800 rounded-lg px-2.5 py-2 text-xs text-slate-400 file:mr-2.5 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500 cursor-pointer"
                       />
                     </div>
+
+                    <input
+                      type="text"
+                      value={currentCategory.imageUrl || ""}
+                      onChange={(e) =>
+                        setCurrentCategory({ ...currentCategory, imageUrl: e.target.value })
+                      }
+                      placeholder="Or paste Background Image URL (https://...)"
+                      className="w-full bg-[#070A11] border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+                    />
                   </div>
                 </form>
               </div>
